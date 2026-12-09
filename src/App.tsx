@@ -27,6 +27,8 @@ import {
   ToastViewport,
 } from "./components/MotionPrimitives";
 import { NotificationsView } from "./components/NotificationsView";
+import { OfflineIndicator } from "./components/OfflineIndicator";
+import { PWAInstallButton } from "./components/PWAInstallButton";
 import { SignUpView } from "./components/SignUpView";
 import { WelcomeView } from "./components/WelcomeView";
 import { isSupabaseConfigured, sb } from "./supabase";
@@ -51,10 +53,12 @@ function getInitials(name: string | null | undefined): string {
 function AuthenticatedShell({
   profile,
   previewMode,
+  onFacilityChange,
   onSignOut,
 }: {
   profile: Profile;
   previewMode: boolean;
+  onFacilityChange: (facilityId: string) => void;
   onSignOut: () => void;
 }) {
   const location = useLocation();
@@ -143,21 +147,13 @@ function AuthenticatedShell({
             </nav>
 
             <div className="topbar-actions">
-              <button
-                type="button"
-                className="topbar-bell-btn"
-                aria-label="View alerts"
-                onClick={() => navigate("/alerts")}
-              >
-                <BellIcon />
-                {alertCount > 0 && <span className="topbar-bell-dot" aria-hidden="true" />}
-              </button>
+              <PWAInstallButton variant="topbar" />
               <span className="topbar-avatar" title={profile.full_name ?? "Intern"}>
                 {initials}
               </span>
               <button
                 type="button"
-                className="btn btn-secondary btn-compact"
+                className="btn btn-secondary btn-compact topbar-signout"
                 onClick={onSignOut}
               >
                 {previewMode ? "Exit preview" : "Sign out"}
@@ -203,6 +199,8 @@ function AuthenticatedShell({
                     <AdminDashboard
                       adminProfileId={profile.id}
                       previewMode={previewMode}
+                      previewFacilityId={profile.facility_id}
+                      onPreviewFacilityChange={onFacilityChange}
                       onToast={pushToast}
                     />
                   ) : (
@@ -251,6 +249,9 @@ function SessionGate() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
+  const [previewFacilityId, setPreviewFacilityId] = useState<string | null>(
+    "fac-evh"
+  );
 
   useEffect(() => {
     if (!sb) return;
@@ -337,10 +338,25 @@ function SessionGate() {
     facility_id: null,
   };
 
+  const activeProfile: Profile = session
+    ? effectiveProfile
+    : { ...PREVIEW_PROFILE, facility_id: previewFacilityId };
+
   return (
     <AuthenticatedShell
-      profile={session ? effectiveProfile : PREVIEW_PROFILE}
+      profile={activeProfile}
       previewMode={!session && previewMode}
+      onFacilityChange={(facilityId) => {
+        if (session) {
+          setProfile((prev) =>
+            prev
+              ? { ...prev, facility_id: facilityId }
+              : { ...effectiveProfile, facility_id: facilityId }
+          );
+        } else {
+          setPreviewFacilityId(facilityId);
+        }
+      }}
       onSignOut={() => {
         if (session && sb) {
           void sb.auth.signOut();
@@ -356,6 +372,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <SessionGate />
+      <OfflineIndicator />
     </BrowserRouter>
   );
 }

@@ -8,6 +8,23 @@ export type Profile = {
   facility_id: string | null;
 };
 
+export type Facility = {
+  id: string;
+  name: string;
+  address: string | null;
+  geofence_radius: number;
+  status?: string;
+};
+
+export type InternRosterItem = {
+  id: string;
+  full_name: string | null;
+  intern_id: string | null;
+  email: string;
+  facility_id: string | null;
+  account_status: string;
+};
+
 export type AttendanceStatus =
   | "present"
   | "absent"

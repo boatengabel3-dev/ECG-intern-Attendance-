@@ -1,13 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb } from "../supabase";
-import type { AttendanceRecord } from "../types";
-import { CalendarEmptyIcon } from "./Icons";
+import type { AttendanceRecord, Facility, InternRosterItem } from "../types";
+import { BuildingIcon, CalendarEmptyIcon, MapPinIcon } from "./Icons";
 import {
   Modal,
   SkeletonStatsRow,
   SkeletonTable,
   StatusBadge,
 } from "./MotionPrimitives";
+
+const PREVIEW_FACILITIES: Facility[] = [
+  {
+    id: "fac-evh",
+    name: "Electro-Volta House (Head Office)",
+    address: "28th February Road, Ministries, Accra",
+    geofence_radius: 180,
+    status: "active",
+  },
+  {
+    id: "fac-east",
+    name: "Accra East Regional Office",
+    address: "Ring Road East, Osu, Accra",
+    geofence_radius: 160,
+    status: "active",
+  },
+  {
+    id: "fac-west",
+    name: "Accra West Regional Office",
+    address: "Graphic Road, South Industrial Area, Accra",
+    geofence_radius: 160,
+    status: "active",
+  },
+  {
+    id: "fac-tema",
+    name: "Tema Regional Office",
+    address: "Community 1, Meridian Road, Tema",
+    geofence_radius: 180,
+    status: "active",
+  },
+];
 
 const fmtTime = (s: string) =>
   new Date(s).toLocaleTimeString("en-GB", {
@@ -25,15 +56,42 @@ function sanitizeCsvCell(value: unknown): string {
 export function AdminDashboard({
   adminProfileId,
   previewMode = false,
+  previewFacilityId,
+  onPreviewFacilityChange,
   onToast,
 }: {
   adminProfileId: string;
   previewMode?: boolean;
+  previewFacilityId?: string | null;
+  onPreviewFacilityChange?: (facilityId: string) => void;
   onToast: (kind: "success" | "error" | "info", text: string) => void;
 }) {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [rows, setRows] = useState<AttendanceRecord[]>([]);
   const [totalInterns, setTotalInterns] = useState(0);
+  const [facilities, setFacilities] = useState<Facility[]>(
+    previewMode ? PREVIEW_FACILITIES : []
+  );
+  const [interns, setInterns] = useState<InternRosterItem[]>(() =>
+    previewMode
+      ? [
+          {
+            id: "preview-intern-1",
+            full_name: "Preview User",
+            intern_id: "ECG-PREVIEW",
+            email: "intern@ecggh.com",
+            facility_id: previewFacilityId ?? "fac-evh",
+            account_status: "active",
+          },
+        ]
+      : []
+  );
+  const [bulkFacilityId, setBulkFacilityId] = useState<string>(
+    previewFacilityId ?? "fac-evh"
+  );
+  const [bulkAssignBusy, setBulkAssignBusy] = useState(false);
+  const [savingInternId, setSavingInternId] = useState<string | null>(null);
+
   const [loading, setLoading] = useState(!previewMode);
   const [search, setSearch] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
@@ -57,13 +115,14 @@ export function AdminDashboard({
   const fetchDay = useCallback(async () => {
     if (!sb) {
       setRows([]);
-      setTotalInterns(0);
+      setFacilities(PREVIEW_FACILITIES);
+      setTotalInterns(1);
       setLoading(false);
       return;
     }
 
     setLoading(true);
-    const [recordsRes, countRes] = await Promise.all([
+    const [recordsRes, internsRes, facRes] = await Promise.all([
       sb
         .from("attendance_records")
         .select(
@@ -72,13 +131,29 @@ export function AdminDashboard({
         .eq("attendance_date", date),
       sb
         .from("profiles")
-        .select("id", { count: "exact", head: true })
+        .select("id,full_name,intern_id,email,facility_id,account_status")
         .eq("role", "intern")
-        .eq("account_status", "active"),
+        .eq("account_status", "active")
+        .order("full_name"),
+      sb
+        .from("facilities")
+        .select("id,name,address,geofence_radius,status")
+        .eq("status", "active")
+        .order("name"),
     ]);
 
+    const internList = (internsRes.data as InternRosterItem[] | null) ?? [];
+    const facList = (facRes.data as Facility[] | null) ?? [];
+
     setRows((recordsRes.data as unknown as AttendanceRecord[] | null) ?? []);
-    setTotalInterns(countRes.count ?? 0);
+    setInterns(internList);
+    setTotalInterns(internList.length);
+    setFacilities(facList);
+    if (facList.length > 0) {
+      setBulkFacilityId((prev) =>
+        facList.some((f) => f.id === prev) ? prev : facList[0].id
+      );
+    }
     setLoading(false);
     setChartBatchKey((k) => k + 1);
   }, [date]);
@@ -109,6 +184,93 @@ export function AdminDashboard({
         .includes(q)
     );
   }, [rows, search]);
+
+  const selectedBulkFacility = useMemo(
+    () => facilities.find((f) => f.id === bulkFacilityId) ?? null,
+    [facilities, bulkFacilityId]
+  );
+
+  const handleAssignAllInterns = async () => {
+    if (!bulkFacilityId || bulkAssignBusy) return;
+    const chosen = facilities.find((f) => f.id === bulkFacilityId);
+
+    if (previewMode || !sb) {
+      setInterns((prev) =>
+        prev.map((item) => ({ ...item, facility_id: bulkFacilityId }))
+      );
+      onPreviewFacilityChange?.(bulkFacilityId);
+      onToast(
+        "success",
+        `Verification building set to ${chosen?.name ?? "selected ECG building"} for all interns.`
+      );
+      return;
+    }
+
+    setBulkAssignBusy(true);
+    const { error } = await sb
+      .from("profiles")
+      .update({ facility_id: bulkFacilityId })
+      .eq("role", "intern")
+      .eq("account_status", "active");
+    setBulkAssignBusy(false);
+
+    if (error) {
+      onToast("error", "Could not assign verification building to interns.");
+      return;
+    }
+
+    setInterns((prev) =>
+      prev.map((item) => ({ ...item, facility_id: bulkFacilityId }))
+    );
+    onToast(
+      "success",
+      `All active interns assigned to ${chosen?.name ?? "selected ECG building"}.`
+    );
+  };
+
+  const handleAssignInternBuilding = async (
+    internProfileId: string,
+    facilityId: string
+  ) => {
+    if (!facilityId || savingInternId) return;
+    const chosen = facilities.find((f) => f.id === facilityId);
+
+    if (previewMode || !sb) {
+      setInterns((prev) =>
+        prev.map((item) =>
+          item.id === internProfileId ? { ...item, facility_id: facilityId } : item
+        )
+      );
+      onPreviewFacilityChange?.(facilityId);
+      onToast(
+        "success",
+        `Updated verification building to ${chosen?.name ?? "selected building"}.`
+      );
+      return;
+    }
+
+    setSavingInternId(internProfileId);
+    const { error } = await sb
+      .from("profiles")
+      .update({ facility_id: facilityId })
+      .eq("id", internProfileId);
+    setSavingInternId(null);
+
+    if (error) {
+      onToast("error", "Unable to update intern's verification building.");
+      return;
+    }
+
+    setInterns((prev) =>
+      prev.map((item) =>
+        item.id === internProfileId ? { ...item, facility_id: facilityId } : item
+      )
+    );
+    onToast(
+      "success",
+      `Assigned ${chosen?.name ?? "selected building"} for GPS verification.`
+    );
+  };
 
   const handleExportCsv = async () => {
     if (exportBusy) return;
@@ -237,12 +399,13 @@ export function AdminDashboard({
   ];
 
   return (
-    <div className="dash-stagger">
-      <div className="page-header">
+    <div className="dash-stagger formal-page-stack">
+      <div className="page-header" style={{ marginBottom: 4 }}>
         <div>
+          <p className="formal-kicker">Coordinator Administration</p>
           <h1>Daily Attendance Overview</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Coordinator attendance register and export console
+            Station building verification, daily attendance register, and export console
           </p>
         </div>
 
@@ -288,7 +451,7 @@ export function AdminDashboard({
         </>
       ) : (
         <>
-          <div className="stats-grid">
+          <div className="stats-grid" style={{ marginBottom: 0 }}>
             <div className="stat-card">
               <div className="stat-label">Active interns</div>
               <div className="stat-value">{totalInterns}</div>
@@ -315,7 +478,177 @@ export function AdminDashboard({
             </div>
           </div>
 
-          <section className="card" aria-label="Attendance distribution chart">
+          {/* Admin Verification Building Selection Panel */}
+          <section
+            className="card"
+            style={{ marginBottom: 0 }}
+            aria-label="Verification building assignment"
+          >
+            <div className="building-verifier-head" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 style={{ marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
+                  <BuildingIcon />
+                  <span>GPS Verification Building Control</span>
+                </h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Choose the approved ECG building used for intern GPS check-in verification
+                </p>
+              </div>
+              {selectedBulkFacility && (
+                <span className="building-radius-meta mono">
+                  {selectedBulkFacility.geofence_radius}m perimeter
+                </span>
+              )}
+            </div>
+
+            <div className="admin-building-bar">
+              <div className="admin-building-select-wrap">
+                <label className="field-label" htmlFor="admin-bulk-facility">
+                  Active ECG Verification Building
+                </label>
+                <select
+                  id="admin-bulk-facility"
+                  className="select-control building-select"
+                  value={bulkFacilityId}
+                  onChange={(e) => setBulkFacilityId(e.target.value)}
+                >
+                  {facilities.map((fac) => (
+                    <option key={fac.id} value={fac.id}>
+                      {fac.name}
+                    </option>
+                  ))}
+                </select>
+                {selectedBulkFacility && (
+                  <div className="home-facility-row" style={{ marginTop: 8, marginBottom: 0 }}>
+                    <span className="home-facility-icon" aria-hidden="true">
+                      <MapPinIcon />
+                    </span>
+                    <span className="muted">
+                      {selectedBulkFacility.address ?? selectedBulkFacility.name}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="btn"
+                disabled={bulkAssignBusy || !bulkFacilityId}
+                onClick={() => void handleAssignAllInterns()}
+              >
+                {bulkAssignBusy && <span className="spinner" aria-hidden="true" />}
+                <span>
+                  {bulkAssignBusy ? "Applying..." : "Assign to All Interns"}
+                </span>
+              </button>
+            </div>
+
+            {interns.length > 0 && (
+              <div style={{ marginTop: 18 }}>
+                <div className="toolbar" style={{ marginBottom: 10 }}>
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Individual Intern Assignments
+                  </span>
+                  <span className="muted mono">
+                    {interns.length} {interns.length === 1 ? "intern" : "interns"}
+                  </span>
+                </div>
+
+                {/* Desktop Table */}
+                <div className="table-scroll desktop-only-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Intern ID</th>
+                        <th>Full Name</th>
+                        <th>Email</th>
+                        <th>Assigned Verification Building</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {interns.map((intern) => (
+                        <tr key={intern.id}>
+                          <td className="mono">{intern.intern_id ?? "Pending"}</td>
+                          <td style={{ fontWeight: 600 }}>
+                            {intern.full_name ?? "Intern"}
+                          </td>
+                          <td className="muted">{intern.email}</td>
+                          <td>
+                            <select
+                              aria-label={`Assign verification building for ${intern.full_name ?? intern.email}`}
+                              className="select-control admin-roster-select"
+                              value={intern.facility_id ?? ""}
+                              disabled={savingInternId === intern.id}
+                              onChange={(e) =>
+                                void handleAssignInternBuilding(
+                                  intern.id,
+                                  e.target.value
+                                )
+                              }
+                            >
+                              <option value="" disabled>
+                                Select ECG building...
+                              </option>
+                              {facilities.map((fac) => (
+                                <option key={fac.id} value={fac.id}>
+                                  {fac.name}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Cards */}
+                <div className="mobile-record-list">
+                  {interns.map((intern) => (
+                    <article key={intern.id} className="mobile-record-card">
+                      <div className="mobile-record-top">
+                        <span className="mobile-record-date">
+                          {intern.full_name ?? "Intern"}
+                        </span>
+                        <span className="muted mono" style={{ fontSize: 12 }}>
+                          {intern.intern_id ?? "Pending"}
+                        </span>
+                      </div>
+                      <div className="mobile-record-meta">{intern.email}</div>
+                      <select
+                        aria-label={`Assign verification building for ${intern.full_name ?? intern.email}`}
+                        className="select-control admin-roster-select"
+                        style={{ marginTop: 4 }}
+                        value={intern.facility_id ?? ""}
+                        disabled={savingInternId === intern.id}
+                        onChange={(e) =>
+                          void handleAssignInternBuilding(
+                            intern.id,
+                            e.target.value
+                          )
+                        }
+                      >
+                        <option value="" disabled>
+                          Select ECG building...
+                        </option>
+                        {facilities.map((fac) => (
+                          <option key={fac.id} value={fac.id}>
+                            {fac.name}
+                          </option>
+                        ))}
+                      </select>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section
+            className="card"
+            style={{ marginBottom: 0 }}
+            aria-label="Attendance distribution chart"
+          >
             <div
               style={{
                 display: "flex",
@@ -353,10 +686,14 @@ export function AdminDashboard({
             </div>
           </section>
 
-          <section className="card" aria-label="Attendance records table">
+          <section
+            className="card"
+            style={{ marginBottom: 0 }}
+            aria-label="Attendance records table"
+          >
             <div className="toolbar">
               <h2 style={{ margin: 0 }}>Intern Records</h2>
-              <div style={{ minWidth: 240, flex: "0 1 320px" }}>
+              <div style={{ minWidth: 220, flex: "0 1 320px" }}>
                 <label className="sr-only" htmlFor="admin-search">
                   Search name or intern ID
                 </label>
@@ -372,46 +709,84 @@ export function AdminDashboard({
             </div>
 
             {filteredRows.length ? (
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Intern ID</th>
-                      <th>Full Name</th>
-                      <th>Status</th>
-                      <th>Time</th>
-                      <th>GPS</th>
-                      <th style={{ textAlign: "right" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRows.map((r, i) => (
-                      <tr key={r.id ?? `${r.attendance_date}-${i}`}>
-                        <td className="mono">{r.profiles?.intern_id ?? "—"}</td>
-                        <td>{r.profiles?.full_name ?? "—"}</td>
-                        <td>
-                          <StatusBadge status={r.attendance_status} />
-                        </td>
-                        <td className="mono">{fmtTime(r.recorded_at)}</td>
-                        <td>{r.gps_verified ? "Verified" : "—"}</td>
-                        <td style={{ textAlign: "right" }}>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-compact"
-                            onClick={() => {
-                              setEditingRow(r);
-                              setEditStatus(r.attendance_status);
-                              setEditReason(r.administrative_notes ?? "");
-                            }}
-                          >
-                            Correct
-                          </button>
-                        </td>
+              <>
+                <div className="table-scroll desktop-only-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Intern ID</th>
+                        <th>Full Name</th>
+                        <th>Status</th>
+                        <th>Time</th>
+                        <th>GPS</th>
+                        <th style={{ textAlign: "right" }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {filteredRows.map((r, i) => (
+                        <tr key={r.id ?? `${r.attendance_date}-${i}`}>
+                          <td className="mono">{r.profiles?.intern_id ?? "—"}</td>
+                          <td>{r.profiles?.full_name ?? "—"}</td>
+                          <td>
+                            <StatusBadge status={r.attendance_status} />
+                          </td>
+                          <td className="mono">{fmtTime(r.recorded_at)}</td>
+                          <td>{r.gps_verified ? "Verified" : "—"}</td>
+                          <td style={{ textAlign: "right" }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-compact"
+                              onClick={() => {
+                                setEditingRow(r);
+                                setEditStatus(r.attendance_status);
+                                setEditReason(r.administrative_notes ?? "");
+                              }}
+                            >
+                              Correct
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="mobile-record-list">
+                  {filteredRows.map((r, i) => (
+                    <article
+                      key={r.id ?? `${r.attendance_date}-${i}`}
+                      className="mobile-record-card"
+                    >
+                      <div className="mobile-record-top">
+                        <span className="mobile-record-date">
+                          {r.profiles?.full_name ?? "—"}
+                        </span>
+                        <StatusBadge status={r.attendance_status} />
+                      </div>
+                      <div className="mobile-record-meta">
+                        <span className="mono">{r.profiles?.intern_id ?? "—"}</span>
+                        <span>·</span>
+                        <span className="mono">{fmtTime(r.recorded_at)}</span>
+                        <span>·</span>
+                        <span>{r.gps_verified ? "GPS Verified" : "Admin"}</span>
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-compact"
+                          onClick={() => {
+                            setEditingRow(r);
+                            setEditStatus(r.attendance_status);
+                            setEditReason(r.administrative_notes ?? "");
+                          }}
+                        >
+                          Correct record
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
             ) : (
               <div className="empty-state">
                 <CalendarEmptyIcon />

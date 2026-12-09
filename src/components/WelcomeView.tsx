@@ -7,6 +7,7 @@ import {
   CalendarClockIcon,
   VerifiedSealIcon,
 } from "./Icons";
+import { PWAInstallButton } from "./PWAInstallButton";
 
 const CAPABILITIES = [
   {
@@ -124,6 +125,8 @@ export function WelcomeView({
                   </button>
                 </div>
               )}
+
+              <PWAInstallButton variant="welcome" />
             </div>
           </div>
         </section>

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
 import { sb } from "../supabase";
 import type { Holiday } from "../types";
-import { CalendarEmptyIcon } from "./Icons";
+import { CalendarEmptyIcon, CalendarIcon } from "./Icons";
 import { SkeletonCard } from "./MotionPrimitives";
 
 function formatHolidayDate(iso: string) {
@@ -12,6 +13,14 @@ function formatHolidayDate(iso: string) {
     month: "short",
     year: "numeric",
   });
+}
+
+function getDateBadgeParts(iso: string): { day: string; month: string } {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return {
+    day: d.toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit" }),
+    month: d.toLocaleDateString("en-GB", { timeZone: "UTC", month: "short" }),
+  };
 }
 
 export function HolidaysView({ previewMode = false }: { previewMode?: boolean }) {
@@ -42,48 +51,96 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
   }, []);
 
   const selected = holidays.find((h) => h.id === selectedId) ?? holidays[0] ?? null;
+  const stats = useMemo(
+    () => ({
+      total: holidays.length,
+      exempt: holidays.filter((h) => !h.attendance_required).length,
+      confirmed: holidays.filter((h) => h.is_confirmed).length,
+    }),
+    [holidays]
+  );
 
   return (
-    <div className="dash-stagger">
-      <div className="page-header">
-        <div>
-          <h1>Upcoming Holidays</h1>
+    <div className="dash-stagger formal-page-stack">
+      {/* Formal Corporate Holiday Header */}
+      <section className="formal-sub-banner" aria-label="Ghana statutory holiday schedule">
+        <div className="formal-sub-banner-copy">
+          <p className="formal-kicker">Ghana Statutory Calendar</p>
+          <h1>Upcoming Public Holidays</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Ghana statutory holidays and intern attendance requirements
+            Official observance schedule and station attendance requirements
           </p>
         </div>
-      </div>
+
+        <div className="formal-sub-banner-right">
+          <div className="formal-mini-metrics">
+            <div className="formal-mini-metric">
+              <strong className="mono">{stats.total}</strong>
+              <span>Scheduled</span>
+            </div>
+            <div className="formal-mini-metric">
+              <strong className="mono">{stats.exempt}</strong>
+              <span>Exempt Days</span>
+            </div>
+            <div className="formal-mini-metric">
+              <strong className="mono">{stats.confirmed}</strong>
+              <span>Confirmed</span>
+            </div>
+          </div>
+          <div className="formal-banner-thumb" aria-hidden="true">
+            <img
+              src={heroBgUrl}
+              alt="Electricity Company of Ghana campus"
+              referrerPolicy="no-referrer"
+            />
+          </div>
+        </div>
+      </section>
 
       {loading ? (
         <SkeletonCard lines={5} />
       ) : holidays.length ? (
         <div className="holiday-grid">
-          <section className="card" style={{ padding: 0, overflow: "hidden" }}>
-            <div style={{ padding: "18px 20px", borderBottom: "1px solid var(--border-hairline)" }}>
-              <h2 style={{ margin: 0 }}>Scheduled Dates</h2>
+          <section className="card" style={{ padding: 0, overflow: "hidden", marginBottom: 0 }}>
+            <div className="formal-card-subheader">
+              <h2 style={{ margin: 0 }}>Observance Schedule</h2>
+              <span className="muted mono">{holidays.length} listed</span>
             </div>
             <div>
-              {holidays.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  className={`holiday-row-btn ${selected?.id === h.id ? "is-selected" : ""}`}
-                  onClick={() => setSelectedId(h.id)}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, color: "var(--text-primary)" }}>
-                      {h.name}
+              {holidays.map((h) => {
+                const { day, month } = getDateBadgeParts(h.holiday_date);
+                return (
+                  <button
+                    key={h.id}
+                    type="button"
+                    className={`holiday-row-btn ${
+                      selected?.id === h.id ? "is-selected" : ""
+                    }`}
+                    onClick={() => setSelectedId(h.id)}
+                  >
+                    <div className="holiday-row-main">
+                      <div className="holiday-date-box" aria-hidden="true">
+                        <span className="holiday-date-day mono">{day}</span>
+                        <span className="holiday-date-mon">{month}</span>
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="holiday-row-title">{h.name}</div>
+                        <div className="muted" style={{ fontSize: 13 }}>
+                          {formatHolidayDate(h.holiday_date)}
+                          {!h.is_confirmed && " · Subject to confirmation"}
+                        </div>
+                      </div>
                     </div>
-                    <div className="muted" style={{ fontSize: 12.5 }}>
-                      {formatHolidayDate(h.holiday_date)}
-                      {!h.is_confirmed && " · Date to be confirmed"}
-                    </div>
-                  </div>
-                  <span className="muted" style={{ fontSize: 12.5, whiteSpace: "nowrap" }}>
-                    {h.attendance_required ? "Attendance required" : "Off day"}
-                  </span>
-                </button>
-              ))}
+                    <span
+                      className={`formal-status-tag ${
+                        h.attendance_required ? "is-warn" : "is-exempt"
+                      }`}
+                    >
+                      {h.attendance_required ? "Required" : "Exempt"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </section>
 
@@ -91,48 +148,50 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
             <aside
               key={selected.id}
               className="card holiday-detail-panel"
+              style={{ marginBottom: 0 }}
               aria-label="Selected holiday details"
             >
-              <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>
-                {formatHolidayDate(selected.holiday_date)}
+              <div className="formal-detail-kicker">
+                <CalendarIcon />
+                <span>{formatHolidayDate(selected.holiday_date)}</span>
               </div>
-              <h2 style={{ fontSize: "1.2rem", marginBottom: 10 }}>
+              <h2 style={{ fontSize: "1.3rem", marginBottom: 10 }}>
                 {selected.name}
               </h2>
-              <p className="muted" style={{ marginBottom: 14 }}>
+              <p className="muted" style={{ marginBottom: 18, lineHeight: 1.6 }}>
                 {selected.description ||
-                  "Official statutory holiday observed across ECG internship stations."}
+                  "Official statutory holiday observed across all Electricity Company of Ghana internship stations."}
               </p>
 
-              <div
-                style={{
-                  paddingTop: 14,
-                  borderTop: "1px solid var(--border-hairline)",
-                  display: "grid",
-                  gap: 10,
-                  fontSize: 13.5,
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-                  <span className="muted">Attendance</span>
-                  <span style={{ fontWeight: 600 }}>
-                    {selected.attendance_required ? "Required" : "Not required"}
-                  </span>
+              <div className="formal-detail-table">
+                <div className="formal-detail-row">
+                  <span className="muted">Duty Status</span>
+                  <strong>
+                    {selected.attendance_required
+                      ? "Reporting required"
+                      : "Attendance exempt"}
+                  </strong>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-                  <span className="muted">Confirmation</span>
-                  <span style={{ fontWeight: 600 }}>
+                <div className="formal-detail-row">
+                  <span className="muted">Verification</span>
+                  <strong>
                     {selected.is_confirmed
-                      ? "Confirmed date"
-                      : "Pending official announcement"}
-                  </span>
+                      ? "Confirmed statutory date"
+                      : "Pending official notice"}
+                  </strong>
+                </div>
+                <div className="formal-detail-row">
+                  <span className="muted">Category</span>
+                  <strong style={{ textTransform: "capitalize" }}>
+                    {selected.holiday_type || "Public Holiday"}
+                  </strong>
                 </div>
               </div>
             </aside>
           )}
         </div>
       ) : (
-        <section className="card">
+        <section className="card" style={{ marginBottom: 0 }}>
           <div className="empty-state">
             <CalendarEmptyIcon />
             <h2 style={{ marginBottom: 6 }}>No upcoming holidays listed</h2>

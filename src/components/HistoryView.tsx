@@ -1,15 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
+import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
 import { sb } from "../supabase";
 import type { AttendanceRecord } from "../types";
 import { CalendarEmptyIcon } from "./Icons";
 import { SkeletonTable, StatusBadge } from "./MotionPrimitives";
 
 const fmtTime = (s: string) =>
-  new Date(s).toLocaleTimeString("en-GB", {
+  new Date(s).toLocaleTimeString("en-US", {
     timeZone: "Africa/Accra",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: true,
   }) + " GMT";
+
+const fmtReadableDate = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 
 const FILTERS = ["all", "present", "late", "absent", "excused"] as const;
 
@@ -35,7 +46,9 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
     const end = new Date(Date.UTC(year, mon, 1)).toISOString().slice(0, 10);
 
     sb.from("attendance_records")
-      .select("attendance_date,attendance_status,recorded_at,gps_verified")
+      .select(
+        "attendance_date,attendance_status,recorded_at,gps_verified,absence_reason,administrative_notes"
+      )
       .gte("attendance_date", start)
       .lt("attendance_date", end)
       .order("attendance_date", { ascending: false })
@@ -65,38 +78,80 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
     });
   }, [month]);
 
+  const counts = useMemo(
+    () => ({
+      present: rows.filter((r) => r.attendance_status === "present").length,
+      late: rows.filter((r) => r.attendance_status === "late").length,
+      absent: rows.filter((r) => r.attendance_status === "absent").length,
+      excused: rows.filter((r) => r.attendance_status === "excused").length,
+    }),
+    [rows]
+  );
+
   const filteredRows = useMemo(() => {
     if (filter === "all") return rows;
     return rows.filter((r) => r.attendance_status === filter);
   }, [rows, filter]);
 
   return (
-    <div className="dash-stagger">
-      <div className="page-header">
-        <div>
+    <div className="dash-stagger formal-page-stack">
+      {/* Formal Subpage Banner */}
+      <section className="formal-sub-banner" aria-label="Attendance ledger header">
+        <div className="formal-sub-banner-copy">
+          <p className="formal-kicker">Official Attendance Register</p>
           <h1 key={monthHeading} className="status-transition-box">
             {monthHeading}
           </h1>
           <p className="muted" style={{ margin: 0 }}>
-            Monthly verified attendance log
+            Verified daily attendance log and status summary
           </p>
         </div>
 
-        <div style={{ minWidth: 190 }}>
-          <label className="sr-only" htmlFor="history-month">
-            Select month
-          </label>
-          <input
-            id="history-month"
-            type="month"
-            className="input-control"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
+        <div className="formal-sub-banner-right">
+          <div className="formal-month-picker">
+            <label className="field-label" htmlFor="history-month">
+              Reporting Month
+            </label>
+            <input
+              id="history-month"
+              type="month"
+              className="input-control"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+            />
+          </div>
+          <div className="formal-banner-thumb" aria-hidden="true">
+            <img
+              src={heroBgUrl}
+              alt="ECG corporate facility"
+              referrerPolicy="no-referrer"
+            />
+          </div>
         </div>
-      </div>
+      </section>
 
-      <section className="card">
+      {/* Formal 4-Column Monthly Summary */}
+      <section className="formal-summary-4" aria-label="Monthly status breakdown">
+        <div className="stat-card">
+          <div className="stat-label">Present</div>
+          <div className="stat-value">{counts.present}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Late</div>
+          <div className="stat-value">{counts.late}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Absent</div>
+          <div className="stat-value">{counts.absent}</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">Excused</div>
+          <div className="stat-value">{counts.excused}</div>
+        </div>
+      </section>
+
+      {/* Ledger Card */}
+      <section className="card" style={{ marginBottom: 0 }}>
         <div className="toolbar">
           <div className="segmented-bar" role="tablist" aria-label="Status filter">
             {FILTERS.map((f) => (
@@ -120,34 +175,71 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
         {loading ? (
           <SkeletonTable rows={5} />
         ) : filteredRows.length ? (
-          <div
-            className={`table-scroll table-fade rows-enter ${
-              filtering ? "is-updating" : ""
-            }`}
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Status</th>
-                  <th>Recorded Time</th>
-                  <th>Location</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.map((r) => (
-                  <tr key={r.attendance_date}>
-                    <td className="mono">{r.attendance_date}</td>
-                    <td>
-                      <StatusBadge status={r.attendance_status} />
-                    </td>
-                    <td className="mono">{fmtTime(r.recorded_at)}</td>
-                    <td>{r.gps_verified ? "GPS verified" : "—"}</td>
+          <>
+            {/* Desktop Table */}
+            <div
+              className={`table-scroll table-fade rows-enter desktop-only-table ${
+                filtering ? "is-updating" : ""
+              }`}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Recorded Time</th>
+                    <th>Verification</th>
+                    <th>Remarks</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filteredRows.map((r) => (
+                    <tr key={r.attendance_date}>
+                      <td style={{ fontWeight: 600 }}>
+                        {fmtReadableDate(r.attendance_date)}
+                      </td>
+                      <td>
+                        <StatusBadge status={r.attendance_status} />
+                      </td>
+                      <td className="mono">{fmtTime(r.recorded_at)}</td>
+                      <td>{r.gps_verified ? "GPS Verified" : "Administrative"}</td>
+                      <td className="muted">
+                        {r.administrative_notes || r.absence_reason || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked Cards */}
+            <div
+              className={`mobile-record-list table-fade ${
+                filtering ? "is-updating" : ""
+              }`}
+            >
+              {filteredRows.map((r) => (
+                <article key={r.attendance_date} className="mobile-record-card">
+                  <div className="mobile-record-top">
+                    <span className="mobile-record-date">
+                      {fmtReadableDate(r.attendance_date)}
+                    </span>
+                    <StatusBadge status={r.attendance_status} />
+                  </div>
+                  <div className="mobile-record-meta">
+                    <span className="mono">{fmtTime(r.recorded_at)}</span>
+                    <span>·</span>
+                    <span>{r.gps_verified ? "GPS Verified" : "Administrative"}</span>
+                  </div>
+                  {(r.administrative_notes || r.absence_reason) && (
+                    <p className="mobile-record-note">
+                      {r.administrative_notes || r.absence_reason}
+                    </p>
+                  )}
+                </article>
+              ))}
+            </div>
+          </>
         ) : (
           <div className="empty-state">
             <CalendarEmptyIcon />
