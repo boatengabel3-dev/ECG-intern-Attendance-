@@ -76,10 +76,10 @@ export function NotificationsView({
       {/* Formal Corporate Notices Banner */}
       <section className="formal-sub-banner" aria-label="Station notices header">
         <div className="formal-sub-banner-copy">
-          <p className="formal-kicker">Official Station Communications</p>
+          <p className="formal-kicker">Notices</p>
           <h1>Notices &amp; Alerts</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Statutory holiday circulars, schedule updates, and attendance alerts
+            Holiday reminders and station updates
           </p>
         </div>
 

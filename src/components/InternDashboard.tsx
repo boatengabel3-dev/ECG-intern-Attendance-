@@ -446,12 +446,12 @@ export function InternDashboard({
                     <h2 className="ecg-spotlight-title">
                       {selectedFacility
                         ? selectedFacility.name
-                        : "ECG Station Verification"}
+                        : "Daily Check-In"}
                     </h2>
                     <p className="ecg-spotlight-meta">
                       {selectedFacility
                         ? `${selectedFacility.address || "Assigned ECG station"} · ${selectedFacility.geofence_radius}m geofence`
-                        : "Awaiting administrator station assignment"}{" "}
+                        : "No station assigned yet"}{" "}
                       ·{" "}
                       <span className="mono tabular">
                         {today
@@ -554,12 +554,12 @@ export function InternDashboard({
                     <h2 className="ecg-spotlight-title">
                       {selectedFacility
                         ? selectedFacility.name
-                        : "Station Assignment Pending"}
+                        : "No station assigned"}
                     </h2>
                     <p className="ecg-spotlight-meta">
                       {selectedFacility
                         ? `${selectedFacility.address || "Verified ECG facility"} · ${selectedFacility.geofence_radius}m verification perimeter`
-                        : "Your internship coordinator selects your verification building."}
+                        : "Ask your administrator to assign your verification building."}
                     </p>
                   </div>
 
@@ -574,7 +574,7 @@ export function InternDashboard({
                         }}
                       >
                         <BuildingIcon />
-                        <span>Verify at Assigned Station</span>
+                        <span>Check in at assigned station</span>
                         <ArrowRightIcon />
                       </button>
                     ) : (
@@ -584,7 +584,7 @@ export function InternDashboard({
                         onClick={() => navigate("/history")}
                       >
                         <MapPinIcon />
-                        <span>View Attendance Ledger</span>
+                        <span>View attendance history</span>
                         <ArrowRightIcon />
                       </button>
                     )}
@@ -596,7 +596,7 @@ export function InternDashboard({
                 <>
                   <div className="ecg-spotlight-copy">
                     <h2 className="ecg-spotlight-title">
-                      Daily Duty Window · 04:00 – 08:05 GMT
+                      Check-in Window · 04:00 – 08:05 GMT
                     </h2>
                     <p className="ecg-spotlight-meta mono tabular">
                       {today
@@ -628,7 +628,7 @@ export function InternDashboard({
                       onClick={() => navigate("/holidays")}
                     >
                       <CalendarIcon />
-                      <span>Explore Holiday Schedule</span>
+                      <span>View holiday calendar</span>
                       <ArrowRightIcon />
                     </button>
                   </div>
@@ -637,7 +637,7 @@ export function InternDashboard({
             </div>
           </div>
 
-          {/* 4 Gold KPI Counters (matching sample 2x2 gold metric grid) */}
+          {/* 4 KPI Counters */}
           <div className="ecg-hero-stats" aria-label="Monthly attendance metrics">
             <div className="ecg-stat-cell">
               <span className="ecg-stat-num mono tabular">
@@ -655,7 +655,7 @@ export function InternDashboard({
               <span className="ecg-stat-num mono tabular">
                 {currentStreak}d
               </span>
-              <span className="ecg-stat-label">Duty streak</span>
+              <span className="ecg-stat-label">Streak</span>
             </div>
             <div className="ecg-stat-cell">
               <span className="ecg-stat-num mono tabular">
@@ -667,11 +667,10 @@ export function InternDashboard({
         </div>
       </section>
 
-      {/* Light Ivory Subtle-Patterned Lower Cards (matching sample bottom section) */}
+      {/* Lower Schedule & Recent Activity Cards */}
       <section className="ecg-lower-canvas" aria-label="ECG schedule and activity">
         <div className="ecg-lower-grid">
           <div className="ecg-lower-stack">
-            {/* Guide / Walkthrough Card (mirrors "New to ...? See how everything works") */}
             <article className="ecg-ivory-card">
               <button
                 type="button"
@@ -683,10 +682,9 @@ export function InternDashboard({
                   <InfoCircleIcon />
                 </span>
                 <div className="ecg-ivory-card-copy">
-                  <h2>New to ECG Portal? See how check-in works</h2>
+                  <h2>How attendance check-in works</h2>
                   <p>
-                    Step-by-step GPS building verification &amp; 04:00–08:05 GMT
-                    duty window rules
+                    Daily check-in guide and the 04:00–08:05 GMT window
                   </p>
                 </div>
               </button>

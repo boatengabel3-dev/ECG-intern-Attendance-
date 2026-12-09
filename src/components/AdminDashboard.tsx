@@ -425,10 +425,10 @@ export function AdminDashboard({
     <div className="dash-stagger formal-page-stack">
       <div className="page-header" style={{ marginBottom: 4 }}>
         <div>
-          <p className="formal-kicker">Coordinator Administration</p>
+          <p className="formal-kicker">Admin</p>
           <h1>Daily Attendance Overview</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Station building verification, daily attendance register, and export console
+            Manage daily attendance, station assignments, and CSV exports.
           </p>
         </div>
 

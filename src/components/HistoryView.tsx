@@ -98,12 +98,12 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
       {/* Formal Subpage Banner */}
       <section className="formal-sub-banner" aria-label="Attendance ledger header">
         <div className="formal-sub-banner-copy">
-          <p className="formal-kicker">Official Attendance Register</p>
+          <p className="formal-kicker">Attendance</p>
           <h1 key={monthHeading} className="status-transition-box">
             {monthHeading}
           </h1>
           <p className="muted" style={{ margin: 0 }}>
-            Verified daily attendance log and status summary
+            Daily check-in records and monthly totals
           </p>
         </div>
 

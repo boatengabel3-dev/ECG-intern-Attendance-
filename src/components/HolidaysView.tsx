@@ -65,10 +65,10 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
       {/* Formal Corporate Holiday Header */}
       <section className="formal-sub-banner" aria-label="Ghana statutory holiday schedule">
         <div className="formal-sub-banner-copy">
-          <p className="formal-kicker">Ghana Statutory Calendar</p>
+          <p className="formal-kicker">Public Holidays</p>
           <h1>Upcoming Public Holidays</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Official observance schedule and station attendance requirements
+            Scheduled public holidays and attendance requirements
           </p>
         </div>
 
