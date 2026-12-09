@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import internsPhotoUrl from "../assets/images/ecg_interns_facility_1796788398394.jpg";
+import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
 import { sb } from "../supabase";
+import type { ThemeMode } from "../theme";
 import type { AttendanceRecord, Facility, Holiday, Profile } from "../types";
 import {
+  ArrowRightIcon,
   BuildingIcon,
   CalendarIcon,
   CheckAnimatedIcon,
+  CloseIcon,
   CrosshairIcon,
+  InfoCircleIcon,
   LocationBeaconIcon,
   MapPinIcon,
+  MenuIcon,
+  MoonIcon,
+  ShieldCheckIcon,
+  SunIcon,
 } from "./Icons";
+import { PWAInstallButton } from "./PWAInstallButton";
 import { Modal, SkeletonCard, StatusBadge } from "./MotionPrimitives";
 
 type GpsPhase =
@@ -20,6 +31,8 @@ type GpsPhase =
   | "verified"
   | "recorded"
   | "failed";
+
+type HeroTab = "checkin" | "station" | "window";
 
 const PREVIEW_FACILITIES: Facility[] = [
   {
@@ -60,6 +73,14 @@ const fmtTimeAmPm = (s: string) =>
     hour12: true,
   }) + " GMT";
 
+const fmtLiveAccraClock = (d: Date) =>
+  d.toLocaleTimeString("en-GB", {
+    timeZone: "Africa/Accra",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }) + " GMT";
+
 const fmtShortDate = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
     timeZone: "UTC",
@@ -68,12 +89,13 @@ const fmtShortDate = (iso: string) =>
     month: "short",
   });
 
-const fmtHolidayShortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
-    timeZone: "UTC",
-    day: "numeric",
-    month: "short",
-  });
+const getHolidayBadgeParts = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return {
+    day: d.toLocaleDateString("en-GB", { timeZone: "UTC", day: "2-digit" }),
+    month: d.toLocaleDateString("en-GB", { timeZone: "UTC", month: "short" }),
+  };
+};
 
 function getWindowState(now: Date): {
   phase: "upcoming" | "open" | "closed";
@@ -137,12 +159,20 @@ function computeStreak(records: AttendanceRecord[]): number {
 export function InternDashboard({
   profile,
   previewMode = false,
+  theme = "light",
+  onToggleTheme,
+  onSignOut,
   onToast,
 }: {
   profile: Profile;
   previewMode?: boolean;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
+  onSignOut?: () => void;
   onToast: (kind: "success" | "error" | "info", text: string) => void;
 }) {
+  const navigate = useNavigate();
+
   const [today, setToday] = useState<AttendanceRecord | null>(null);
   const [recentRows, setRecentRows] = useState<AttendanceRecord[]>([]);
   const [nextHoliday, setNextHoliday] = useState<Holiday | null>(null);
@@ -157,6 +187,10 @@ export function InternDashboard({
   }>({ present: 0, late: 0, absent: 0, excused: 0 });
   const [loading, setLoading] = useState(!previewMode);
   const [now, setNow] = useState(() => new Date());
+
+  const [activeTab, setActiveTab] = useState<HeroTab>("checkin");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const [gpsPhase, setGpsPhase] = useState<GpsPhase>("idle");
   const [gpsMessage, setGpsMessage] = useState("");
@@ -238,6 +272,20 @@ export function InternDashboard({
     return () => clearInterval(timer);
   }, [loadDashboardData]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [menuOpen]);
+
   const selectedFacility = useMemo(
     () => facilities.find((f) => f.id === profile.facility_id) ?? null,
     [facilities, profile.facility_id]
@@ -259,7 +307,7 @@ export function InternDashboard({
     if (previewMode || !sb) {
       setGpsPhase("failed");
       setGpsMessage(
-        "Backend connection is not configured. Connect Supabase in .env to verify GPS against your selected ECG building."
+        "Backend connection is not configured. Connect Supabase in .env to verify GPS against your assigned ECG building."
       );
       return;
     }
@@ -311,7 +359,9 @@ export function InternDashboard({
     setGpsMessage("Building perimeter confirmed. Recording attendance...");
     await loadDashboardData();
     setGpsPhase("recorded");
-    setGpsMessage((data as { message?: string })?.message ?? "Attendance recorded.");
+    setGpsMessage(
+      (data as { message?: string })?.message ?? "Attendance recorded."
+    );
     onToast("success", "Attendance recorded for today.");
   };
 
@@ -353,6 +403,11 @@ export function InternDashboard({
     hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const currentStreak = useMemo(() => computeStreak(recentRows), [recentRows]);
   const visibleRecent = useMemo(() => recentRows.slice(0, 5), [recentRows]);
+  const canSubmitToday = !today && (windowState.phase === "open" || previewMode);
+  const holidayParts = nextHoliday
+    ? getHolidayBadgeParts(nextHoliday.holiday_date)
+    : null;
+  const isAdmin = profile.role !== "intern";
 
   if (loading) {
     return (
@@ -363,327 +418,592 @@ export function InternDashboard({
     );
   }
 
-  const cardBadgeLabel = today
-    ? "Recorded"
-    : windowState.phase === "open"
-      ? "Open"
-      : windowState.phase === "upcoming"
-        ? "Upcoming"
-        : "Closed";
+  const spotlightImg =
+    activeTab === "checkin"
+      ? stationPhotoUrl
+      : activeTab === "station"
+        ? internsPhotoUrl
+        : heroBgUrl;
 
-  const canSubmitToday = !today && (windowState.phase === "open" || previewMode);
+  const spotlightAlt =
+    activeTab === "checkin"
+      ? "Electricity Company of Ghana substation and operations center"
+      : activeTab === "station"
+        ? "ECG interns and engineers reviewing station plans"
+        : "Electricity Company of Ghana headquarters campus";
 
   return (
-    <div className="dash-stagger formal-page-stack">
-      {/* Formal Executive Station Banner */}
-      <section className="formal-hero-banner" aria-label="Intern portal overview">
-        <div className="formal-hero-copy">
-          <p className="formal-kicker">
-            Electricity Company of Ghana · Daily Duty Register
-          </p>
-          <h1 className="formal-hero-title">
-            {greeting}, {firstName}
-          </h1>
-          <p className="formal-hero-sub">
-            {now.toLocaleDateString("en-GB", {
-              timeZone: "Africa/Accra",
-              dateStyle: "full",
-            })}{" "}
-            · Accra, Ghana
-          </p>
-          <div className="formal-hero-id-row">
-            <span>
-              ID: <strong className="mono">{profile.intern_id ?? "Pending"}</strong>
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>Window: <strong className="mono">04:00 – 08:05 GMT</strong></span>
-          </div>
-        </div>
+    <div className="ecg-sample-home">
+      {/* Transparent Hero Stage flowing over the continuous top-to-down ECG blue gradient & big crest background */}
+      <section className="ecg-hero-stage" aria-label="ECG daily attendance overview">
+        <div className="ecg-hero-content">
+          {/* Top Frosted Glass Brand & 3-Bar Navigation Bar */}
+          <div className="ecg-glass-bar">
+            <div className="ecg-glass-brand">
+              <span className="ecg-glass-logo-badge">
+                <img
+                  src="/ecg-logo.jpg"
+                  alt="Electricity Company of Ghana crest"
+                  referrerPolicy="no-referrer"
+                />
+              </span>
+              <span className="ecg-glass-brand-copy">
+                <span className="ecg-glass-brand-title">ECG Intern Attendance</span>
+                <span className="ecg-glass-brand-sub">
+                  {profile.full_name ?? "Intern"} · {profile.intern_id ?? "Official Portal"}
+                </span>
+              </span>
+            </div>
 
-        <div className="formal-hero-photo-wrap">
-          <img
-            className="formal-hero-photo"
-            src={heroBgUrl}
-            alt="Electricity Company of Ghana regional headquarters campus"
-            referrerPolicy="no-referrer"
-          />
-          <div className="formal-hero-photo-scrim" aria-hidden="true" />
-          <div className="formal-hero-photo-caption">
-            <span className="formal-caption-label">Assigned Verification Building</span>
-            <strong>
-              {selectedFacility?.name ?? "Pending Admin Assignment"}
-            </strong>
-            <span>
-              {selectedFacility?.address ??
-                "Your administrator assigns your ECG verification station"}
-            </span>
+            <nav className="ecg-glass-desktop-nav" aria-label="Home quick links">
+              <button type="button" onClick={() => navigate("/history")}>
+                History
+              </button>
+              <button type="button" onClick={() => navigate("/holidays")}>
+                Holidays
+              </button>
+              <button type="button" onClick={() => navigate("/alerts")}>
+                Alerts
+              </button>
+              {isAdmin && (
+                <button type="button" onClick={() => navigate("/admin")}>
+                  Admin
+                </button>
+              )}
+            </nav>
+
+            <div className="ecg-glass-actions">
+              <PWAInstallButton variant="topbar" />
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  className="ecg-glass-menu-btn"
+                  aria-label={
+                    theme === "dark"
+                      ? "Switch to light mode"
+                      : "Switch to dark mode"
+                  }
+                  title={
+                    theme === "dark"
+                      ? "Switch to light mode"
+                      : "Switch to dark mode"
+                  }
+                  onClick={onToggleTheme}
+                >
+                  {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`ecg-glass-menu-btn ${menuOpen ? "is-open" : ""}`}
+                aria-label={
+                  menuOpen ? "Close navigation menu" : "Open navigation menu"
+                }
+                aria-expanded={menuOpen}
+                aria-controls="ecg-home-nav-menu"
+                onClick={() => setMenuOpen((prev) => !prev)}
+              >
+                {menuOpen ? <CloseIcon /> : <MenuIcon />}
+              </button>
+            </div>
+          </div>
+
+          {menuOpen && (
+            <div
+              id="ecg-home-nav-menu"
+              className="ecg-fs-overlay"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Portal navigation menu"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setMenuOpen(false);
+              }}
+            >
+              <div className="ecg-fs-top">
+                <button
+                  type="button"
+                  className="ecg-fs-close-btn"
+                  aria-label="Close navigation menu"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+
+              <nav className="ecg-fs-nav-list" aria-label="Full screen menu">
+                <button
+                  type="button"
+                  className="ecg-fs-nav-link is-active"
+                  style={{ animationDelay: "50ms" }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/");
+                  }}
+                >
+                  Home
+                </button>
+                <button
+                  type="button"
+                  className="ecg-fs-nav-link"
+                  style={{ animationDelay: "100ms" }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/history");
+                  }}
+                >
+                  History
+                </button>
+                <button
+                  type="button"
+                  className="ecg-fs-nav-link"
+                  style={{ animationDelay: "150ms" }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/holidays");
+                  }}
+                >
+                  Holidays
+                </button>
+                <button
+                  type="button"
+                  className="ecg-fs-nav-link"
+                  style={{ animationDelay: "200ms" }}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    navigate("/alerts");
+                  }}
+                >
+                  Alerts
+                </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="ecg-fs-nav-link"
+                    style={{ animationDelay: "250ms" }}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navigate("/admin");
+                    }}
+                  >
+                    Admin
+                  </button>
+                )}
+              </nav>
+
+              <div className="ecg-fs-footer">
+                <div className="ecg-fs-user">
+                  <strong>{profile.full_name ?? "Intern"}</strong>
+                  <span className="mono">{profile.intern_id ?? profile.role}</span>
+                </div>
+                <div className="ecg-fs-utility-row">
+                  {onToggleTheme && (
+                    <button
+                      type="button"
+                      className="ecg-fs-util-btn"
+                      onClick={onToggleTheme}
+                    >
+                      {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+                      <span>
+                        {theme === "dark" ? "Light mode" : "Dark mode"}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ecg-fs-util-btn"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void loadDashboardData();
+                      onToast("info", "Dashboard refreshed.");
+                    }}
+                  >
+                    <CrosshairIcon />
+                    <span>Refresh</span>
+                  </button>
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      className="ecg-fs-util-btn is-signout"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onSignOut();
+                      }}
+                    >
+                      <span>{previewMode ? "Exit preview" : "Sign out"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Centered Display Headline & Subtitle */}
+          <div className="ecg-hero-header">
+            <h1 className="ecg-hero-headline">
+              {greeting}, {firstName}
+            </h1>
+            <p className="ecg-hero-subtitle">
+              Track GPS-verified check-ins across ECG Ghana stations ·{" "}
+              {now.toLocaleDateString("en-GB", {
+                timeZone: "Africa/Accra",
+                weekday: "short",
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              })}
+            </p>
+          </div>
+
+          {/* 3 Interactive ECG Feature Chips (matching sample selector strip) */}
+          <div
+            className="ecg-chip-row"
+            role="tablist"
+            aria-label="ECG home spotlight modes"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "checkin"}
+              className={`ecg-mode-chip ${activeTab === "checkin" ? "is-gold" : ""}`}
+              onClick={() => setActiveTab("checkin")}
+            >
+              <span>Check-In</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "station"}
+              className={`ecg-mode-chip ${activeTab === "station" ? "is-gold" : ""}`}
+              onClick={() => setActiveTab("station")}
+            >
+              <ShieldCheckIcon />
+              <span>GPS Station</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "window"}
+              className={`ecg-mode-chip ${activeTab === "window" ? "is-gold" : ""}`}
+              onClick={() => setActiveTab("window")}
+            >
+              <span>Duty Window</span>
+            </button>
+          </div>
+
+          {/* Featured ECG Photo Card (matching sample spotlight photo card) */}
+          <div className="ecg-spotlight-card">
+            <img
+              className="ecg-spotlight-photo"
+              src={spotlightImg}
+              alt={spotlightAlt}
+              referrerPolicy="no-referrer"
+            />
+            <div className="ecg-spotlight-scrim" aria-hidden="true" />
+
+            <div className="ecg-spotlight-body">
+              {activeTab === "checkin" && (
+                <>
+                  <div className="ecg-spotlight-copy">
+                    <h2 className="ecg-spotlight-title">
+                      {selectedFacility
+                        ? selectedFacility.name
+                        : "ECG Station Verification"}
+                    </h2>
+                    <p className="ecg-spotlight-meta">
+                      {selectedFacility
+                        ? `${selectedFacility.address || "Assigned ECG station"} · ${selectedFacility.geofence_radius}m geofence`
+                        : "Awaiting administrator station assignment"}{" "}
+                      ·{" "}
+                      <span className="mono tabular">
+                        {today
+                          ? `Recorded ${fmtTimeAmPm(today.recorded_at)}`
+                          : `${windowState.prefix} ${windowState.clock}`}
+                      </span>
+                    </p>
+                  </div>
+
+                  {today ? (
+                    <div className="ecg-spotlight-recorded" role="status">
+                      <CheckAnimatedIcon />
+                      <span>Attendance recorded today</span>
+                      <StatusBadge status={today.attendance_status} />
+                      <span className="mono">
+                        {fmtTimeAmPm(today.recorded_at)}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="ecg-spotlight-actions">
+                      <button
+                        type="button"
+                        className="ecg-spotlight-cta"
+                        disabled={
+                          !canSubmitToday ||
+                          !selectedFacility ||
+                          gpsPhase === "requesting" ||
+                          gpsPhase === "verifying"
+                        }
+                        onClick={() => void handlePresent()}
+                      >
+                        {gpsPhase === "requesting" ||
+                        gpsPhase === "verifying" ? (
+                          <>
+                            <span className="spinner" aria-hidden="true" />
+                            <span>Verifying GPS...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CrosshairIcon />
+                            <span>Mark Present (GPS)</span>
+                            <ArrowRightIcon />
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="ecg-spotlight-secondary"
+                        disabled={
+                          !canSubmitToday ||
+                          gpsPhase === "requesting" ||
+                          gpsPhase === "verifying"
+                        }
+                        onClick={() => setAbsentOpen(true)}
+                      >
+                        Record Absence
+                      </button>
+                    </div>
+                  )}
+
+                  {gpsPhase !== "idle" && (
+                    <div
+                      className="ecg-gps-toast"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <div className="ecg-gps-toast-head">
+                        {gpsPhase === "failed" ? (
+                          <span className="is-err">
+                            Location verification failed
+                          </span>
+                        ) : gpsPhase === "recorded" ? (
+                          <>
+                            <CheckAnimatedIcon />
+                            <span>Attendance recorded</span>
+                          </>
+                        ) : (
+                          <>
+                            <LocationBeaconIcon />
+                            <span>
+                              {gpsPhase === "requesting"
+                                ? "Requesting GPS signal"
+                                : gpsPhase === "verifying"
+                                  ? "Checking ECG building perimeter"
+                                  : "Building confirmed"}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <p className="ecg-gps-toast-msg">{gpsMessage}</p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {activeTab === "station" && (
+                <>
+                  <div className="ecg-spotlight-copy">
+                    <h2 className="ecg-spotlight-title">
+                      {selectedFacility
+                        ? selectedFacility.name
+                        : "Station Assignment Pending"}
+                    </h2>
+                    <p className="ecg-spotlight-meta">
+                      {selectedFacility
+                        ? `${selectedFacility.address || "Verified ECG facility"} · ${selectedFacility.geofence_radius}m verification perimeter`
+                        : "Your internship coordinator selects your verification building."}
+                    </p>
+                  </div>
+
+                  <div className="ecg-spotlight-actions">
+                    {canSubmitToday && selectedFacility ? (
+                      <button
+                        type="button"
+                        className="ecg-spotlight-cta"
+                        onClick={() => {
+                          setActiveTab("checkin");
+                          void handlePresent();
+                        }}
+                      >
+                        <BuildingIcon />
+                        <span>Verify at Assigned Station</span>
+                        <ArrowRightIcon />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="ecg-spotlight-cta"
+                        onClick={() => navigate("/history")}
+                      >
+                        <MapPinIcon />
+                        <span>View Attendance Ledger</span>
+                        <ArrowRightIcon />
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {activeTab === "window" && (
+                <>
+                  <div className="ecg-spotlight-copy">
+                    <h2 className="ecg-spotlight-title">
+                      Daily Duty Window · 04:00 – 08:05 GMT
+                    </h2>
+                    <p className="ecg-spotlight-meta mono tabular">
+                      {today
+                        ? `Completed today at ${fmtTimeAmPm(today.recorded_at)} · Live ${fmtLiveAccraClock(now)}`
+                        : `${windowState.prefix} ${windowState.clock} · Accra ${fmtLiveAccraClock(now)}`}
+                    </p>
+                  </div>
+
+                  <div
+                    className="ecg-window-track"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={today ? 100 : windowState.progressPct}
+                    aria-label="Daily attendance window progress"
+                  >
+                    <div
+                      className="ecg-window-fill"
+                      style={{
+                        width: `${today ? 100 : windowState.progressPct}%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="ecg-spotlight-actions">
+                    <button
+                      type="button"
+                      className="ecg-spotlight-cta"
+                      onClick={() => navigate("/holidays")}
+                    >
+                      <CalendarIcon />
+                      <span>Explore Holiday Schedule</span>
+                      <ArrowRightIcon />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* 4 Gold KPI Counters (matching sample 2x2 gold metric grid) */}
+          <div className="ecg-hero-stats" aria-label="Monthly attendance metrics">
+            <div className="ecg-stat-cell">
+              <span className="ecg-stat-num mono tabular">
+                {monthSummary.present}
+              </span>
+              <span className="ecg-stat-label">Days present</span>
+            </div>
+            <div className="ecg-stat-cell">
+              <span className="ecg-stat-num mono tabular">
+                {monthSummary.absent}
+              </span>
+              <span className="ecg-stat-label">Days absent</span>
+            </div>
+            <div className="ecg-stat-cell">
+              <span className="ecg-stat-num mono tabular">
+                {currentStreak}d
+              </span>
+              <span className="ecg-stat-label">Duty streak</span>
+            </div>
+            <div className="ecg-stat-cell">
+              <span className="ecg-stat-num mono tabular">
+                {facilities.length}
+              </span>
+              <span className="ecg-stat-label">ECG stations</span>
+            </div>
           </div>
         </div>
       </section>
 
-      <div className="formal-home-grid">
-        {/* Left: Primary Attendance Card with Building Verifier */}
-        <section className="card home-attendance-card" aria-label="Attendance Card">
-          <div className="home-card-head">
-            <h2>Daily Attendance Check-In</h2>
-            <span
-              className={`home-window-tag ${
-                today || windowState.phase === "open" ? "is-open" : "is-closed"
-              }`}
-            >
-              <span className="home-window-dot" aria-hidden="true" />
-              <span>{cardBadgeLabel}</span>
-            </span>
-          </div>
-
-          {today ? (
-            <div
-              key={today.attendance_status}
-              className="status-transition-box inline-alert is-success"
-              style={{ marginTop: 0, marginBottom: 18 }}
-            >
-              <CheckAnimatedIcon />
-              <div>
-                <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                  Attendance recorded for today
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: 8,
-                    fontSize: 14,
-                  }}
-                >
-                  <StatusBadge status={today.attendance_status} />
-                  <span>at</span>
-                  <span className="mono">{fmtTimeAmPm(today.recorded_at)}</span>
-                  {today.gps_verified && <span>· GPS verified</span>}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="home-countdown-block">
-              <div className="home-countdown-clock">
-                <span className="home-countdown-prefix">{windowState.prefix}</span>{" "}
-                <span className="mono tabular">{windowState.clock}</span>
-              </div>
-              <div
-                className="window-progress-track"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={windowState.progressPct}
-                aria-label="Daily attendance window progress"
-              >
-                <div
-                  className="window-progress-fill"
-                  style={{ width: `${windowState.progressPct}%` }}
-                />
-              </div>
-              <div className="window-progress-labels mono">
-                <span>04:00 GMT</span>
-                <span>08:05 GMT</span>
-              </div>
-            </div>
-          )}
-
-          {/* Admin-Assigned Verification Building Details (Read-Only for Interns) */}
-          <div className="building-verifier-box">
-            <div className="building-verifier-head">
-              <span className="building-verifier-title">
-                <BuildingIcon />
-                <span>Verification Building</span>
-              </span>
-              {selectedFacility ? (
-                <span className="building-radius-meta mono">
-                  {selectedFacility.geofence_radius}m radius · Admin assigned
-                </span>
-              ) : (
-                <span className="formal-status-tag is-warn">Not assigned</span>
-              )}
-            </div>
-
-            <div className="formal-building-readonly">
-              <div className="formal-building-name">
-                {selectedFacility
-                  ? selectedFacility.name
-                  : "Awaiting administrator assignment"}
-              </div>
-              <div className="home-facility-row" style={{ marginBottom: 0, marginTop: 6 }}>
-                <span className="home-facility-icon" aria-hidden="true">
-                  <MapPinIcon />
-                </span>
-                <span>
-                  {selectedFacility
-                    ? selectedFacility.address || `${selectedFacility.name} perimeter`
-                    : "Your coordinator selects the ECG building used for GPS attendance checks."}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {!today && (
-            <div className="home-action-group">
+      {/* Light Ivory Subtle-Patterned Lower Cards (matching sample bottom section) */}
+      <section className="ecg-lower-canvas" aria-label="ECG schedule and activity">
+        <div className="ecg-lower-grid">
+          <div className="ecg-lower-stack">
+            {/* Guide / Walkthrough Card (mirrors "New to ...? See how everything works") */}
+            <article className="ecg-ivory-card">
               <button
                 type="button"
-                className="btn-forest-primary home-gps-btn"
-                disabled={
-                  !canSubmitToday ||
-                  !selectedFacility ||
-                  gpsPhase === "requesting" ||
-                  gpsPhase === "verifying"
-                }
-                onClick={() => void handlePresent()}
+                className="ecg-guide-trigger"
+                aria-expanded={guideOpen}
+                onClick={() => setGuideOpen((prev) => !prev)}
               >
-                {gpsPhase === "requesting" || gpsPhase === "verifying" ? (
-                  <>
-                    <span className="spinner" aria-hidden="true" />
-                    <span>Verifying building location...</span>
-                  </>
-                ) : (
-                  <>
-                    <CrosshairIcon />
-                    <span>Mark Present (GPS)</span>
-                  </>
-                )}
-              </button>
-
-              <p className="home-helper-caption">
-                {!selectedFacility
-                  ? "Ask your administrator to assign your ECG verification building"
-                  : windowState.phase === "open" || previewMode
-                    ? `Verifies once against ${selectedFacility.name}`
-                    : windowState.phase === "upcoming"
-                      ? "Check-in window opens daily at 04:00 GMT"
-                      : "Today's 04:00 – 08:05 GMT check-in window has closed"}
-              </p>
-
-              <button
-                type="button"
-                className="btn btn-secondary home-absence-btn"
-                disabled={
-                  !canSubmitToday ||
-                  gpsPhase === "requesting" ||
-                  gpsPhase === "verifying"
-                }
-                onClick={() => setAbsentOpen(true)}
-              >
-                Record Absence
-              </button>
-
-              {gpsPhase !== "idle" && (
-                <div className="gps-panel" role="status" aria-live="polite">
-                  <div className="gps-header">
-                    {gpsPhase === "failed" ? (
-                      <span style={{ color: "var(--err-text)" }}>
-                        Location verification failed
-                      </span>
-                    ) : gpsPhase === "recorded" ? (
-                      <>
-                        <CheckAnimatedIcon />
-                        <span>Attendance recorded</span>
-                      </>
-                    ) : (
-                      <>
-                        <LocationBeaconIcon />
-                        <span>
-                          {gpsPhase === "requesting"
-                            ? "Requesting location"
-                            : gpsPhase === "verifying"
-                              ? "Verifying building geofence"
-                              : "Building confirmed"}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <p className="muted" style={{ marginTop: 6, marginBottom: 0 }}>
-                    {gpsMessage}
+                <span className="ecg-ivory-icon-box" aria-hidden="true">
+                  <InfoCircleIcon />
+                </span>
+                <div className="ecg-ivory-card-copy">
+                  <h2>New to ECG Portal? See how check-in works</h2>
+                  <p>
+                    Step-by-step GPS building verification &amp; 04:00–08:05 GMT
+                    duty window rules
                   </p>
-                  <div className="gps-steps" aria-hidden="true">
-                    <div
-                      className={`gps-step ${
-                        gpsPhase === "requesting"
-                          ? "is-active"
-                          : gpsPhase !== "failed"
-                            ? "is-done"
-                            : ""
-                      }`}
-                    >
-                      1. GPS signal
-                    </div>
-                    <div
-                      className={`gps-step ${
-                        gpsPhase === "verifying"
-                          ? "is-active"
-                          : gpsPhase === "verified" || gpsPhase === "recorded"
-                            ? "is-done"
-                            : ""
-                      }`}
-                    >
-                      2. Building check
-                    </div>
-                    <div
-                      className={`gps-step ${
-                        gpsPhase === "verified"
-                          ? "is-active"
-                          : gpsPhase === "recorded"
-                            ? "is-done"
-                            : ""
-                      }`}
-                    >
-                      3. Confirmed
-                    </div>
-                  </div>
                 </div>
+              </button>
+
+              {guideOpen && (
+                <ol className="ecg-guide-steps">
+                  <li>
+                    Report at your coordinator-assigned ECG station (
+                    {selectedFacility?.name ?? "confirmed in Admin settings"}).
+                  </li>
+                  <li>
+                    Tap <strong>Mark Present (GPS)</strong> during the 04:00 –
+                    08:05 GMT window for one-time perimeter check.
+                  </li>
+                  <li>
+                    Review verified records, holiday exemptions, and alerts in
+                    your bottom or top navigation.
+                  </li>
+                </ol>
               )}
-            </div>
-          )}
-        </section>
+            </article>
 
-        {/* Right: Monthly Summary, Holiday Notice & Recent Attendance */}
-        <div className="formal-home-aside">
-          <section className="home-stats-3" aria-label="Monthly attendance stats">
-            <div className="stat-card home-stat-card">
-              <div className="home-stat-num">{monthSummary.present}</div>
-              <div className="home-stat-caption">Present</div>
-            </div>
-            <div className="stat-card home-stat-card">
-              <div className="home-stat-num">{monthSummary.absent}</div>
-              <div className="home-stat-caption">Absent</div>
-            </div>
-            <div className="stat-card home-stat-card">
-              <div className="home-stat-num">{currentStreak}d</div>
-              <div className="home-stat-caption">Streak</div>
-            </div>
-          </section>
-
-          {nextHoliday && (
-            <Link to="/holidays" className="home-holiday-banner">
-              <div className="home-holiday-left">
-                <span className="home-holiday-icon" aria-hidden="true">
-                  <CalendarIcon />
+            {/* Upcoming Statutory Holiday Card */}
+            {nextHoliday && holidayParts && (
+              <Link to="/holidays" className="ecg-ivory-card ecg-holiday-tile">
+                <div className="ecg-ivory-date-box" aria-hidden="true">
+                  <span className="ecg-ivory-day mono">
+                    {holidayParts.day}
+                  </span>
+                  <span className="ecg-ivory-mon">{holidayParts.month}</span>
+                </div>
+                <div className="ecg-ivory-card-copy">
+                  <h2>{nextHoliday.name}</h2>
+                  <p>
+                    {fmtShortDate(nextHoliday.holiday_date)} ·{" "}
+                    {nextHoliday.attendance_required
+                      ? "Reporting required"
+                      : "Attendance exempt"}
+                  </p>
+                </div>
+                <span className="ecg-ivory-arrow" aria-hidden="true">
+                  <ArrowRightIcon />
                 </span>
-                <span className="home-holiday-text">
-                  {nextHoliday.name} ·{" "}
-                  {fmtHolidayShortDate(nextHoliday.holiday_date)} ·{" "}
-                  {nextHoliday.attendance_required
-                    ? "Attendance required"
-                    : "Attendance not required"}
-                </span>
-              </div>
-              <span className="home-exempt-tag">
-                {nextHoliday.attendance_required ? "Required" : "Exempt"}
-              </span>
-            </Link>
-          )}
+              </Link>
+            )}
+          </div>
 
-          <section className="card home-recent-card" aria-label="Recent Attendance">
+          {/* Recent Attendance Activity Card */}
+          <article className="ecg-ivory-card ecg-recent-panel">
             <div className="home-recent-head">
               <h2>Recent Attendance</h2>
-              <Link to="/history" className="home-view-all">
-                View all
+              <Link to="/history" className="exec-view-link">
+                <span>View all</span>
+                <ArrowRightIcon />
               </Link>
             </div>
 
@@ -701,7 +1021,8 @@ export function InternDashboard({
                       {row.attendance_status === "excused" &&
                       (row.administrative_notes || row.absence_reason)
                         ? row.administrative_notes || row.absence_reason
-                        : row.attendance_status === "absent" && row.absence_reason
+                        : row.attendance_status === "absent" &&
+                            row.absence_reason
                           ? row.absence_reason
                           : fmtTimeAmPm(row.recorded_at)}
                     </span>
@@ -713,9 +1034,9 @@ export function InternDashboard({
                 No attendance records recorded yet.
               </p>
             )}
-          </section>
+          </article>
         </div>
-      </div>
+      </section>
 
       <Modal
         open={absentOpen}

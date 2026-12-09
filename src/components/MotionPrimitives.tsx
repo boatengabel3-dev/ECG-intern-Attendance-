@@ -2,7 +2,31 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ToastMessage } from "../types";
 import { CloseIcon, StatusIcon } from "./Icons";
 
-export function AuraBackground({ quiet = false }: { quiet?: boolean }) {
+export function AuraBackground({
+  quiet = false,
+  authenticated = false,
+}: {
+  quiet?: boolean;
+  authenticated?: boolean;
+}) {
+  if (authenticated) {
+    return (
+      <div
+        className={`aura-canvas is-signedin-surface ${quiet ? "is-quiet" : ""}`}
+        aria-hidden="true"
+      >
+        <div className="ecg-bg-logo-stage">
+          <img
+            className="ecg-bg-logo-img"
+            src="/ecg-logo.jpg"
+            alt=""
+            referrerPolicy="no-referrer"
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`aura-canvas ${quiet ? "is-quiet" : ""}`}

@@ -7,6 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      injectRegister: false,
       includeAssets: [
         "ecg-logo.jpg",
         "apple-touch-icon.png",
@@ -50,6 +51,7 @@ export default defineConfig({
       workbox: {
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ["**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}"],
+        globIgnores: ["**/assets/aistudio/**"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
@@ -88,6 +90,19 @@ export default defineConfig({
         type: "module",
       },
     }),
+    {
+      name: "strip-pwa-dev-hmr-script",
+      apply: "serve",
+      transformIndexHtml: {
+        order: "post",
+        handler(html) {
+          return html.replace(
+            /<script id="vite-plugin-pwa:register-dev-sw"[\s\S]*?<\/script>\s*/g,
+            ""
+          );
+        },
+      },
+    },
   ],
   server: {
     host: "0.0.0.0",

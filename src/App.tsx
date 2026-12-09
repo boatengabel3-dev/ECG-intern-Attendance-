@@ -28,10 +28,11 @@ import {
 } from "./components/MotionPrimitives";
 import { NotificationsView } from "./components/NotificationsView";
 import { OfflineIndicator } from "./components/OfflineIndicator";
-import { PWAInstallButton } from "./components/PWAInstallButton";
 import { SignUpView } from "./components/SignUpView";
+import { SubpageHeader } from "./components/SubpageHeader";
 import { WelcomeView } from "./components/WelcomeView";
 import { isSupabaseConfigured, sb } from "./supabase";
+import { useTheme, type ThemeMode } from "./theme";
 import type { Profile, ToastMessage } from "./types";
 
 const PREVIEW_PROFILE: Profile = {
@@ -41,6 +42,13 @@ const PREVIEW_PROFILE: Profile = {
   role: "coordinator",
   account_status: "active",
   facility_id: null,
+};
+
+const PREVIEW_FACILITY_NAMES: Record<string, string> = {
+  "fac-evh": "Electro-Volta House (Head Office)",
+  "fac-east": "Accra East Regional Office",
+  "fac-west": "Accra West Regional Office",
+  "fac-tema": "Tema Regional Office",
 };
 
 function getInitials(name: string | null | undefined): string {
@@ -53,17 +61,22 @@ function getInitials(name: string | null | undefined): string {
 function AuthenticatedShell({
   profile,
   previewMode,
+  theme,
+  onToggleTheme,
   onFacilityChange,
   onSignOut,
 }: {
   profile: Profile;
   previewMode: boolean;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onFacilityChange: (facilityId: string) => void;
   onSignOut: () => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [alertCount, setAlertCount] = useState(0);
+  const [facilityName, setFacilityName] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const pushToast = useCallback(
@@ -81,8 +94,38 @@ function AuthenticatedShell({
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  useEffect(() => {
+    if (!profile.facility_id) {
+      setFacilityName(null);
+      return;
+    }
+    if (!sb) {
+      setFacilityName(PREVIEW_FACILITY_NAMES[profile.facility_id] ?? null);
+      return;
+    }
+    sb.from("facilities")
+      .select("name")
+      .eq("id", profile.facility_id)
+      .maybeSingle()
+      .then((res) => {
+        const row = res.data as { name?: string } | null;
+        setFacilityName(row?.name ?? null);
+      });
+  }, [profile.facility_id]);
+
+  useEffect(() => {
+    if (!sb) return;
+    sb.from("notifications")
+      .select("id", { count: "exact", head: true })
+      .then((res) => {
+        if (typeof res.count === "number") setAlertCount(res.count);
+      });
+  }, []);
+
   const isAdmin = profile.role !== "intern";
-  const isQuietRoute = location.pathname === "/admin" || location.pathname === "/history";
+  const isHomeRoute = location.pathname === "/";
+  const isQuietRoute =
+    location.pathname === "/admin" || location.pathname === "/history";
   const initials = getInitials(profile.full_name);
 
   const navItems = useMemo(
@@ -98,71 +141,23 @@ function AuthenticatedShell({
 
   return (
     <>
-      <AuraBackground quiet={isQuietRoute} />
-      <div className="app-shell">
-        <header className="topbar">
-          <div className="topbar-inner">
-            <a
-              href="/"
-              className="brand-lockup"
-              onClick={(e) => {
-                e.preventDefault();
-                navigate("/");
-              }}
-            >
-              <span className="ecg-logo-frame ecg-logo-sm">
-                <img
-                  className="ecg-logo-img"
-                  src="/ecg-logo.jpg"
-                  alt="Electricity Company of Ghana crest"
-                  referrerPolicy="no-referrer"
-                />
-              </span>
-              <span className="brand-text-stack">
-                <span className="brand-title">ECG Intern Attendance</span>
-                <span className="brand-sub">
-                  {profile.full_name ?? "Intern"} ·{" "}
-                  <span className="mono">{profile.intern_id ?? profile.role}</span>
-                </span>
-              </span>
-            </a>
+      <AuraBackground quiet={isQuietRoute || isHomeRoute} authenticated />
+      <div className={`app-shell is-signedin ${isHomeRoute ? "is-home-shell" : ""}`}>
+        {!isHomeRoute && (
+          <SubpageHeader
+            profile={profile}
+            initials={initials}
+            facilityName={facilityName}
+            alertCount={alertCount}
+            navItems={navItems}
+            previewMode={previewMode}
+            theme={theme}
+            onToggleTheme={onToggleTheme}
+            onSignOut={onSignOut}
+          />
+        )}
 
-            <nav className="desktop-nav" aria-label="Primary navigation">
-              {navItems.map((item) => {
-                const active = location.pathname === item.path;
-                return (
-                  <button
-                    key={item.path}
-                    type="button"
-                    className={`nav-link ${active ? "is-active" : ""}`}
-                    onClick={() => navigate(item.path)}
-                  >
-                    <span>{item.label}</span>
-                    {typeof item.count === "number" && item.count > 0 && (
-                      <span className="nav-count">{item.count}</span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="topbar-actions">
-              <PWAInstallButton variant="topbar" />
-              <span className="topbar-avatar" title={profile.full_name ?? "Intern"}>
-                {initials}
-              </span>
-              <button
-                type="button"
-                className="btn btn-secondary btn-compact topbar-signout"
-                onClick={onSignOut}
-              >
-                {previewMode ? "Exit preview" : "Sign out"}
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <main className="main-viewport">
+        <main className={`main-viewport ${isHomeRoute ? "is-home-bleed" : ""}`}>
           <PageTransition routeKey={location.pathname}>
             <Routes location={location}>
               <Route
@@ -171,6 +166,9 @@ function AuthenticatedShell({
                   <InternDashboard
                     profile={profile}
                     previewMode={previewMode}
+                    theme={theme}
+                    onToggleTheme={onToggleTheme}
+                    onSignOut={onSignOut}
                     onToast={pushToast}
                   />
                 }
@@ -244,6 +242,7 @@ function AuthenticatedShell({
 
 function SessionGate() {
   const location = useLocation();
+  const { theme, toggleTheme } = useTheme();
   const [session, setSession] = useState<Session | null>(null);
   const [sessionReady, setSessionReady] = useState(!sb);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -346,6 +345,8 @@ function SessionGate() {
     <AuthenticatedShell
       profile={activeProfile}
       previewMode={!session && previewMode}
+      theme={theme}
+      onToggleTheme={toggleTheme}
       onFacilityChange={(facilityId) => {
         if (session) {
           setProfile((prev) =>
