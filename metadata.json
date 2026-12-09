@@ -1,0 +1,5 @@
+{
+  "name": "ECG Intern Attendance",
+  "description": "GPS-verified intern attendance, holiday schedule, and coordinator reporting portal for Electricity Company of Ghana.",
+  "requestFramePermissions": ["geolocation"]
+}
