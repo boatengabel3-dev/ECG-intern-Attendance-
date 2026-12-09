@@ -35,6 +35,8 @@ import { isSupabaseConfigured, sb } from "./supabase";
 import { useTheme, type ThemeMode } from "./theme";
 import type { Profile, ToastMessage } from "./types";
 
+const ADMIN_EMAILS = new Set(["mrkojo6957@gmail.com"]);
+
 const PREVIEW_PROFILE: Profile = {
   id: "preview",
   full_name: "Preview User",
@@ -61,6 +63,7 @@ function getInitials(name: string | null | undefined): string {
 function AuthenticatedShell({
   profile,
   previewMode,
+  dbAdminSynced,
   theme,
   onToggleTheme,
   onFacilityChange,
@@ -68,6 +71,7 @@ function AuthenticatedShell({
 }: {
   profile: Profile;
   previewMode: boolean;
+  dbAdminSynced: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onFacilityChange: (facilityId: string) => void;
@@ -128,6 +132,17 @@ function AuthenticatedShell({
     location.pathname === "/admin" || location.pathname === "/history";
   const initials = getInitials(profile.full_name);
 
+  useEffect(() => {
+    if (
+      isAdmin &&
+      (location.pathname === "/signin" ||
+        location.pathname === "/login" ||
+        location.pathname === "/signup")
+    ) {
+      navigate("/admin", { replace: true });
+    }
+  }, [isAdmin, location.pathname, navigate]);
+
   const navItems = useMemo(
     () => [
       { path: "/", label: "Home", Icon: HomeIcon },
@@ -142,22 +157,19 @@ function AuthenticatedShell({
   return (
     <>
       <AuraBackground quiet={isQuietRoute || isHomeRoute} authenticated />
-      <div className={`app-shell is-signedin ${isHomeRoute ? "is-home-shell" : ""}`}>
-        {!isHomeRoute && (
-          <SubpageHeader
-            profile={profile}
-            initials={initials}
-            facilityName={facilityName}
-            alertCount={alertCount}
-            navItems={navItems}
-            previewMode={previewMode}
-            theme={theme}
-            onToggleTheme={onToggleTheme}
-            onSignOut={onSignOut}
-          />
-        )}
+      <div className="app-shell is-signedin">
+        <SubpageHeader
+          profile={profile}
+          initials={initials}
+          facilityName={facilityName}
+          navItems={navItems}
+          previewMode={previewMode}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          onSignOut={onSignOut}
+        />
 
-        <main className={`main-viewport ${isHomeRoute ? "is-home-bleed" : ""}`}>
+        <main className="main-viewport">
           <PageTransition routeKey={location.pathname}>
             <Routes location={location}>
               <Route
@@ -166,9 +178,6 @@ function AuthenticatedShell({
                   <InternDashboard
                     profile={profile}
                     previewMode={previewMode}
-                    theme={theme}
-                    onToggleTheme={onToggleTheme}
-                    onSignOut={onSignOut}
                     onToast={pushToast}
                   />
                 }
@@ -197,6 +206,7 @@ function AuthenticatedShell({
                     <AdminDashboard
                       adminProfileId={profile.id}
                       previewMode={previewMode}
+                      dbAdminSynced={dbAdminSynced}
                       previewFacilityId={profile.facility_id}
                       onPreviewFacilityChange={onFacilityChange}
                       onToast={pushToast}
@@ -206,7 +216,22 @@ function AuthenticatedShell({
                   )
                 }
               />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route
+                path="*"
+                element={
+                  <Navigate
+                    to={
+                      isAdmin &&
+                      (location.pathname === "/signin" ||
+                        location.pathname === "/login" ||
+                        location.pathname === "/signup")
+                        ? "/admin"
+                        : "/"
+                    }
+                    replace
+                  />
+                }
+              />
             </Routes>
           </PageTransition>
         </main>
@@ -269,15 +294,63 @@ function SessionGate() {
       setProfile(null);
       return;
     }
+    let cancelled = false;
     setProfileLoading(true);
-    sb.from("profiles")
-      .select("id,full_name,intern_id,role,account_status,facility_id")
-      .eq("auth_user_id", session.user.id)
-      .maybeSingle()
-      .then((res) => {
-        setProfile((res.data as Profile | null) ?? null);
+
+    async function loadOrLinkProfile() {
+      if (!sb || !session) return;
+      const emailLower = session.user.email?.trim().toLowerCase() ?? "";
+
+      const byUid = await sb
+        .from("profiles")
+        .select("id,full_name,intern_id,role,account_status,facility_id")
+        .eq("auth_user_id", session.user.id)
+        .maybeSingle();
+
+      if (byUid.data) {
+        const row = byUid.data as Profile;
+        if (ADMIN_EMAILS.has(emailLower) && row.role === "intern") {
+          const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
+          if (!cancelled) {
+            setProfile((ensured.data as Profile | null) ?? row);
+            setProfileLoading(false);
+          }
+          return;
+        }
+        if (!cancelled) {
+          setProfile(row);
+          setProfileLoading(false);
+        }
+        return;
+      }
+
+      const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
+      if (ensured.data) {
+        if (!cancelled) {
+          setProfile(ensured.data as Profile);
+          setProfileLoading(false);
+        }
+        return;
+      }
+
+      const byEmail = emailLower
+        ? await sb
+            .from("profiles")
+            .select("id,full_name,intern_id,role,account_status,facility_id")
+            .ilike("email", emailLower)
+            .maybeSingle()
+        : { data: null };
+
+      if (!cancelled) {
+        setProfile((byEmail.data as Profile | null) ?? null);
         setProfileLoading(false);
-      });
+      }
+    }
+
+    void loadOrLinkProfile();
+    return () => {
+      cancelled = true;
+    };
   }, [session]);
 
   if (!sessionReady || (session && profileLoading)) {
@@ -325,17 +398,26 @@ function SessionGate() {
     );
   }
 
-  const effectiveProfile: Profile = profile ?? {
+  const sessionEmail = session?.user.email?.trim().toLowerCase() ?? "";
+  const isAdminEmail = ADMIN_EMAILS.has(sessionEmail);
+  const dbAdminSynced = Boolean(profile && profile.role !== "intern");
+
+  const baseProfile: Profile = profile ?? {
     id: session?.user.id ?? PREVIEW_PROFILE.id,
     full_name:
       (session?.user.user_metadata?.full_name as string | undefined) ??
       session?.user.email ??
       PREVIEW_PROFILE.full_name,
     intern_id: null,
-    role: "intern",
+    role: isAdminEmail ? "system_admin" : "intern",
     account_status: "active",
     facility_id: null,
   };
+
+  const effectiveProfile: Profile =
+    isAdminEmail && baseProfile.role === "intern"
+      ? { ...baseProfile, role: "system_admin", account_status: "active" }
+      : baseProfile;
 
   const activeProfile: Profile = session
     ? effectiveProfile
@@ -345,6 +427,7 @@ function SessionGate() {
     <AuthenticatedShell
       profile={activeProfile}
       previewMode={!session && previewMode}
+      dbAdminSynced={!session || dbAdminSynced}
       theme={theme}
       onToggleTheme={toggleTheme}
       onFacilityChange={(facilityId) => {

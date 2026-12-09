@@ -65,7 +65,12 @@ export function AuthView({
     setBusy(false);
 
     if (error) {
-      setErr("Invalid email or password. Please verify your credentials.");
+      const msg = (error.message ?? "").toLowerCase();
+      setErr(
+        msg.includes("email not confirmed")
+          ? "Your email address is not confirmed yet. Please confirm it in your inbox or Supabase Auth Users, then sign in."
+          : "Invalid email or password. Please verify your credentials."
+      );
       triggerShake();
     }
   };

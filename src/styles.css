@@ -4268,12 +4268,12 @@ tbody tr:hover {
   max-height: 520px;
   border-radius: 50%;
   object-fit: cover;
-  opacity: 0.045;
+  opacity: 0.02;
   transform: scale(1.02);
 }
 
 :root.dark .ecg-bg-logo-img {
-  opacity: 0.065;
+  opacity: 0.028;
 }
 
 .app-shell.is-signedin {
@@ -4436,18 +4436,26 @@ tbody tr:hover {
   color: #93C5FD;
 }
 
-/* ---- Subpage Header matching sample deep navy blue header ---- */
+/* ---- Shared Header across Home, History, Holidays, Alerts & Admin ---- */
 .ecg-subpage-header {
   position: relative;
-  overflow: hidden;
+  z-index: 30;
   background: linear-gradient(148deg, #122854 0%, #17356B 55%, #1E4486 100%);
   color: #FFFFFF;
   border-radius: 0 0 24px 24px;
   box-shadow: 0 10px 28px rgba(10, 26, 62, 0.22);
 }
 
-.ecg-subpage-header::before,
-.ecg-subpage-header::after {
+.ecg-subpage-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ecg-subpage-bg::before,
+.ecg-subpage-bg::after {
   content: "";
   position: absolute;
   border-radius: 50%;
@@ -4455,14 +4463,14 @@ tbody tr:hover {
   background: rgba(255, 255, 255, 0.045);
 }
 
-.ecg-subpage-header::before {
+.ecg-subpage-bg::before {
   width: 280px;
   height: 280px;
   right: -76px;
   top: -70px;
 }
 
-.ecg-subpage-header::after {
+.ecg-subpage-bg::after {
   width: 220px;
   height: 220px;
   right: 48px;
@@ -4488,7 +4496,7 @@ tbody tr:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
 }
 
 .ecg-subpage-brand {
@@ -4520,7 +4528,7 @@ tbody tr:hover {
 
 .ecg-subpage-brand-title {
   font-family: var(--font-display);
-  font-size: 16.5px;
+  font-size: clamp(14.5px, 3.8vw, 16.5px);
   font-weight: 700;
   color: #FFFFFF;
   letter-spacing: -0.015em;
@@ -4606,15 +4614,8 @@ tbody tr:hover {
   background: rgba(255, 255, 255, 0.14);
 }
 
-.ecg-subpage-bell-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #EF4444;
-  border: 1.5px solid #163366;
+.ecg-subpage-menu-btn.is-open {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .ecg-subpage-avatar-wrap {
@@ -4858,6 +4859,9 @@ tbody tr:hover {
 }
 
 .ecg-fs-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
   border: 0;
   background: transparent;
   padding: 8px 4px;
@@ -4872,6 +4876,16 @@ tbody tr:hover {
   animation: fsItemReveal 340ms var(--ease-smooth) both;
   transition: color 220ms var(--ease-smooth),
     transform 220ms var(--ease-smooth);
+}
+
+.ecg-fs-nav-badge {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.9);
+  color: #FFFFFF;
 }
 
 @keyframes fsItemReveal {
@@ -4987,7 +5001,7 @@ tbody tr:hover {
 .ecg-hero-content {
   position: relative;
   z-index: 2;
-  padding: 14px 14px 4px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -4995,8 +5009,8 @@ tbody tr:hover {
 
 @media (min-width: 640px) {
   .ecg-hero-content {
-    padding: 16px 24px 6px;
-    gap: 22px;
+    padding: 0;
+    gap: 20px;
   }
 }
 
@@ -5459,13 +5473,7 @@ tbody tr:hover {
 }
 
 .ecg-lower-canvas {
-  padding: 0 14px;
-}
-
-@media (min-width: 768px) {
-  .ecg-lower-canvas {
-    padding: 0 24px;
-  }
+  padding: 0;
 }
 
 .ecg-lower-grid {

@@ -56,12 +56,14 @@ function sanitizeCsvCell(value: unknown): string {
 export function AdminDashboard({
   adminProfileId,
   previewMode = false,
+  dbAdminSynced = true,
   previewFacilityId,
   onPreviewFacilityChange,
   onToast,
 }: {
   adminProfileId: string;
   previewMode?: boolean;
+  dbAdminSynced?: boolean;
   previewFacilityId?: string | null;
   onPreviewFacilityChange?: (facilityId: string) => void;
   onToast: (kind: "success" | "error" | "info", text: string) => void;
@@ -443,6 +445,15 @@ export function AdminDashboard({
           </button>
         </div>
       </div>
+
+      {!previewMode && !dbAdminSynced && (
+        <div className="inline-alert is-error" style={{ marginBottom: 0 }}>
+          <span>
+            Database admin permissions are not yet active for this account in Supabase. Run the{" "}
+            <span className="mono">007_admin_email_bootstrap.sql</span> migration in your Supabase SQL Editor to enable full intern roster and building assignment queries.
+          </span>
+        </div>
+      )}
 
       {loading ? (
         <>

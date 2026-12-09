@@ -4,24 +4,18 @@ import internsPhotoUrl from "../assets/images/ecg_interns_facility_1796788398394
 import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
 import { sb } from "../supabase";
-import type { ThemeMode } from "../theme";
 import type { AttendanceRecord, Facility, Holiday, Profile } from "../types";
 import {
   ArrowRightIcon,
   BuildingIcon,
   CalendarIcon,
   CheckAnimatedIcon,
-  CloseIcon,
   CrosshairIcon,
   InfoCircleIcon,
   LocationBeaconIcon,
   MapPinIcon,
-  MenuIcon,
-  MoonIcon,
   ShieldCheckIcon,
-  SunIcon,
 } from "./Icons";
-import { PWAInstallButton } from "./PWAInstallButton";
 import { Modal, SkeletonCard, StatusBadge } from "./MotionPrimitives";
 
 type GpsPhase =
@@ -159,16 +153,10 @@ function computeStreak(records: AttendanceRecord[]): number {
 export function InternDashboard({
   profile,
   previewMode = false,
-  theme = "light",
-  onToggleTheme,
-  onSignOut,
   onToast,
 }: {
   profile: Profile;
   previewMode?: boolean;
-  theme?: ThemeMode;
-  onToggleTheme?: () => void;
-  onSignOut?: () => void;
   onToast: (kind: "success" | "error" | "info", text: string) => void;
 }) {
   const navigate = useNavigate();
@@ -189,7 +177,6 @@ export function InternDashboard({
   const [now, setNow] = useState(() => new Date());
 
   const [activeTab, setActiveTab] = useState<HeroTab>("checkin");
-  const [menuOpen, setMenuOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
   const [gpsPhase, setGpsPhase] = useState<GpsPhase>("idle");
@@ -271,20 +258,6 @@ export function InternDashboard({
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, [loadDashboardData]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("keydown", handleEsc);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.removeEventListener("keydown", handleEsc);
-    };
-  }, [menuOpen]);
 
   const selectedFacility = useMemo(
     () => facilities.find((f) => f.id === profile.facility_id) ?? null,
@@ -397,17 +370,12 @@ export function InternDashboard({
   };
 
   const windowState = getWindowState(now);
-  const firstName = (profile.full_name ?? "Intern").trim().split(/\s+/)[0];
-  const hour = now.getUTCHours();
-  const greeting =
-    hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const currentStreak = useMemo(() => computeStreak(recentRows), [recentRows]);
   const visibleRecent = useMemo(() => recentRows.slice(0, 5), [recentRows]);
   const canSubmitToday = !today && (windowState.phase === "open" || previewMode);
   const holidayParts = nextHoliday
     ? getHolidayBadgeParts(nextHoliday.holiday_date)
     : null;
-  const isAdmin = profile.role !== "intern";
 
   if (loading) {
     return (
@@ -434,225 +402,8 @@ export function InternDashboard({
 
   return (
     <div className="ecg-sample-home">
-      {/* Transparent Hero Stage flowing over the continuous top-to-down ECG blue gradient & big crest background */}
       <section className="ecg-hero-stage" aria-label="ECG daily attendance overview">
         <div className="ecg-hero-content">
-          {/* Top Frosted Glass Brand & 3-Bar Navigation Bar */}
-          <div className="ecg-glass-bar">
-            <div className="ecg-glass-brand">
-              <span className="ecg-glass-logo-badge">
-                <img
-                  src="/ecg-logo.jpg"
-                  alt="Electricity Company of Ghana crest"
-                  referrerPolicy="no-referrer"
-                />
-              </span>
-              <span className="ecg-glass-brand-copy">
-                <span className="ecg-glass-brand-title">ECG Intern Attendance</span>
-                <span className="ecg-glass-brand-sub">
-                  {profile.full_name ?? "Intern"} · {profile.intern_id ?? "Official Portal"}
-                </span>
-              </span>
-            </div>
-
-            <nav className="ecg-glass-desktop-nav" aria-label="Home quick links">
-              <button type="button" onClick={() => navigate("/history")}>
-                History
-              </button>
-              <button type="button" onClick={() => navigate("/holidays")}>
-                Holidays
-              </button>
-              <button type="button" onClick={() => navigate("/alerts")}>
-                Alerts
-              </button>
-              {isAdmin && (
-                <button type="button" onClick={() => navigate("/admin")}>
-                  Admin
-                </button>
-              )}
-            </nav>
-
-            <div className="ecg-glass-actions">
-              <PWAInstallButton variant="topbar" />
-              {onToggleTheme && (
-                <button
-                  type="button"
-                  className="ecg-glass-menu-btn"
-                  aria-label={
-                    theme === "dark"
-                      ? "Switch to light mode"
-                      : "Switch to dark mode"
-                  }
-                  title={
-                    theme === "dark"
-                      ? "Switch to light mode"
-                      : "Switch to dark mode"
-                  }
-                  onClick={onToggleTheme}
-                >
-                  {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-                </button>
-              )}
-              <button
-                type="button"
-                className={`ecg-glass-menu-btn ${menuOpen ? "is-open" : ""}`}
-                aria-label={
-                  menuOpen ? "Close navigation menu" : "Open navigation menu"
-                }
-                aria-expanded={menuOpen}
-                aria-controls="ecg-home-nav-menu"
-                onClick={() => setMenuOpen((prev) => !prev)}
-              >
-                {menuOpen ? <CloseIcon /> : <MenuIcon />}
-              </button>
-            </div>
-          </div>
-
-          {menuOpen && (
-            <div
-              id="ecg-home-nav-menu"
-              className="ecg-fs-overlay"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Portal navigation menu"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setMenuOpen(false);
-              }}
-            >
-              <div className="ecg-fs-top">
-                <button
-                  type="button"
-                  className="ecg-fs-close-btn"
-                  aria-label="Close navigation menu"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <CloseIcon />
-                </button>
-              </div>
-
-              <nav className="ecg-fs-nav-list" aria-label="Full screen menu">
-                <button
-                  type="button"
-                  className="ecg-fs-nav-link is-active"
-                  style={{ animationDelay: "50ms" }}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/");
-                  }}
-                >
-                  Home
-                </button>
-                <button
-                  type="button"
-                  className="ecg-fs-nav-link"
-                  style={{ animationDelay: "100ms" }}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/history");
-                  }}
-                >
-                  History
-                </button>
-                <button
-                  type="button"
-                  className="ecg-fs-nav-link"
-                  style={{ animationDelay: "150ms" }}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/holidays");
-                  }}
-                >
-                  Holidays
-                </button>
-                <button
-                  type="button"
-                  className="ecg-fs-nav-link"
-                  style={{ animationDelay: "200ms" }}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/alerts");
-                  }}
-                >
-                  Alerts
-                </button>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className="ecg-fs-nav-link"
-                    style={{ animationDelay: "250ms" }}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate("/admin");
-                    }}
-                  >
-                    Admin
-                  </button>
-                )}
-              </nav>
-
-              <div className="ecg-fs-footer">
-                <div className="ecg-fs-user">
-                  <strong>{profile.full_name ?? "Intern"}</strong>
-                  <span className="mono">{profile.intern_id ?? profile.role}</span>
-                </div>
-                <div className="ecg-fs-utility-row">
-                  {onToggleTheme && (
-                    <button
-                      type="button"
-                      className="ecg-fs-util-btn"
-                      onClick={onToggleTheme}
-                    >
-                      {theme === "dark" ? <SunIcon /> : <MoonIcon />}
-                      <span>
-                        {theme === "dark" ? "Light mode" : "Dark mode"}
-                      </span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="ecg-fs-util-btn"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void loadDashboardData();
-                      onToast("info", "Dashboard refreshed.");
-                    }}
-                  >
-                    <CrosshairIcon />
-                    <span>Refresh</span>
-                  </button>
-                  {onSignOut && (
-                    <button
-                      type="button"
-                      className="ecg-fs-util-btn is-signout"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onSignOut();
-                      }}
-                    >
-                      <span>{previewMode ? "Exit preview" : "Sign out"}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Centered Display Headline & Subtitle */}
-          <div className="ecg-hero-header">
-            <h1 className="ecg-hero-headline">
-              {greeting}, {firstName}
-            </h1>
-            <p className="ecg-hero-subtitle">
-              Track GPS-verified check-ins across ECG Ghana stations ·{" "}
-              {now.toLocaleDateString("en-GB", {
-                timeZone: "Africa/Accra",
-                weekday: "short",
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              })}
-            </p>
-          </div>
 
           {/* 3 Interactive ECG Feature Chips (matching sample selector strip) */}
           <div
