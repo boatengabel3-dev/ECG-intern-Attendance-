@@ -1916,8 +1916,9 @@ tbody tr:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
-  overflow: hidden;
+  padding: 20px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: radial-gradient(circle at 50% 0%, #133B6B 0%, #0C2340 42%, #071526 100%);
   color: #FFFFFF;
 }
@@ -2002,14 +2003,14 @@ tbody tr:hover {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 430px;
+  max-width: 424px;
 }
 
 .signin-device-card {
   position: relative;
   border-radius: 28px;
   overflow: hidden;
-  background: #071526;
+  background: radial-gradient(circle at 50% 64%, rgba(29, 99, 184, 0.34) 0%, rgba(12, 35, 64, 0.92) 52%, #071526 100%);
   border: 1px solid rgba(147, 197, 253, 0.22);
   box-shadow: 0 24px 60px rgba(3, 10, 22, 0.55);
 }
@@ -2017,7 +2018,7 @@ tbody tr:hover {
 /* Top Hero Header */
 .signin-hero {
   position: relative;
-  height: 252px;
+  height: clamp(232px, 64vw, 268px);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -2037,11 +2038,11 @@ tbody tr:hover {
 .signin-hero-photo {
   position: absolute;
   left: 50%;
-  top: -18.5%;
-  width: 222%;
+  top: 0;
+  width: 204%;
   max-width: none;
   height: auto;
-  transform: translateX(-50%);
+  transform: translate3d(-50%, -15.6%, 0);
   user-select: none;
   pointer-events: none;
 }
@@ -2051,9 +2052,10 @@ tbody tr:hover {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(7, 21, 38, 0.24) 0%,
-    rgba(12, 35, 64, 0.66) 44%,
-    rgba(7, 21, 38, 0.95) 74%,
+    rgba(7, 21, 38, 0.1) 0%,
+    rgba(10, 29, 54, 0.44) 38%,
+    rgba(7, 21, 38, 0.96) 54%,
+    #071526 68%,
     #071526 100%
   );
 }
@@ -2078,13 +2080,13 @@ tbody tr:hover {
 }
 
 .signin-emblem {
-  width: 72px;
-  height: 72px;
+  width: 78px;
+  height: 78px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2.5px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 8px 24px rgba(3, 10, 22, 0.5);
-  margin-bottom: 10px;
+  border: 3px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 10px 28px rgba(3, 10, 22, 0.55);
+  margin-bottom: 14px;
   animation: heroTextRise 500ms var(--ease-smooth) 80ms both;
 }
 

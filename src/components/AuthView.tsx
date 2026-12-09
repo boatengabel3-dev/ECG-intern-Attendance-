@@ -121,12 +121,6 @@ export function AuthView({
               <div className="signin-hero-vignette" aria-hidden="true" />
 
               <div className="signin-hero-content">
-                <img
-                  className="signin-emblem"
-                  src="/ecg-logo.jpg"
-                  alt="Electricity Company of Ghana emblem"
-                  referrerPolicy="no-referrer"
-                />
                 <span className="signin-welcome">Welcome</span>
                 <h1 className="signin-title">ECG Intern Attendance</h1>
                 <p className="signin-subtitle">
