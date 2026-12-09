@@ -12,6 +12,13 @@ import { AdminDashboard } from "./components/AdminDashboard";
 import { AuthView } from "./components/AuthView";
 import { HistoryView } from "./components/HistoryView";
 import { HolidaysView } from "./components/HolidaysView";
+import {
+  BellIcon,
+  CalendarIcon,
+  HistoryIcon,
+  HomeIcon,
+  ShieldIcon,
+} from "./components/Icons";
 import { InternDashboard } from "./components/InternDashboard";
 import {
   AuraBackground,
@@ -20,6 +27,8 @@ import {
   ToastViewport,
 } from "./components/MotionPrimitives";
 import { NotificationsView } from "./components/NotificationsView";
+import { SignUpView } from "./components/SignUpView";
+import { WelcomeView } from "./components/WelcomeView";
 import { isSupabaseConfigured, sb } from "./supabase";
 import type { Profile, ToastMessage } from "./types";
 
@@ -31,6 +40,13 @@ const PREVIEW_PROFILE: Profile = {
   account_status: "active",
   facility_id: null,
 };
+
+function getInitials(name: string | null | undefined): string {
+  const parts = (name ?? "Intern").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "IN";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 function AuthenticatedShell({
   profile,
@@ -63,14 +79,15 @@ function AuthenticatedShell({
 
   const isAdmin = profile.role !== "intern";
   const isQuietRoute = location.pathname === "/admin" || location.pathname === "/history";
+  const initials = getInitials(profile.full_name);
 
   const navItems = useMemo(
     () => [
-      { path: "/", label: "Home" },
-      { path: "/history", label: "History" },
-      { path: "/holidays", label: "Holidays" },
-      { path: "/alerts", label: "Alerts", count: alertCount },
-      ...(isAdmin ? [{ path: "/admin", label: "Admin" }] : []),
+      { path: "/", label: "Home", Icon: HomeIcon },
+      { path: "/history", label: "History", Icon: HistoryIcon },
+      { path: "/holidays", label: "Holidays", Icon: CalendarIcon },
+      { path: "/alerts", label: "Alerts", count: alertCount, Icon: BellIcon },
+      ...(isAdmin ? [{ path: "/admin", label: "Admin", Icon: ShieldIcon }] : []),
     ],
     [isAdmin, alertCount]
   );
@@ -89,13 +106,21 @@ function AuthenticatedShell({
                 navigate("/");
               }}
             >
-              <img
-                className="brand-logo"
-                src="/ecg-logo.jpg"
-                alt="ECG logo"
-                referrerPolicy="no-referrer"
-              />
-              <span className="brand-title">ECG Intern Attendance</span>
+              <span className="ecg-logo-frame ecg-logo-sm">
+                <img
+                  className="ecg-logo-img"
+                  src="/ecg-logo.jpg"
+                  alt="Electricity Company of Ghana crest"
+                  referrerPolicy="no-referrer"
+                />
+              </span>
+              <span className="brand-text-stack">
+                <span className="brand-title">ECG Intern Attendance</span>
+                <span className="brand-sub">
+                  {profile.full_name ?? "Intern"} ·{" "}
+                  <span className="mono">{profile.intern_id ?? profile.role}</span>
+                </span>
+              </span>
             </a>
 
             <nav className="desktop-nav" aria-label="Primary navigation">
@@ -118,9 +143,17 @@ function AuthenticatedShell({
             </nav>
 
             <div className="topbar-actions">
-              <span className="user-meta">
-                {profile.full_name ?? "User"} ·{" "}
-                <span className="mono">{profile.intern_id ?? profile.role}</span>
+              <button
+                type="button"
+                className="topbar-bell-btn"
+                aria-label="View alerts"
+                onClick={() => navigate("/alerts")}
+              >
+                <BellIcon />
+                {alertCount > 0 && <span className="topbar-bell-dot" aria-hidden="true" />}
+              </button>
+              <span className="topbar-avatar" title={profile.full_name ?? "Intern"}>
+                {initials}
               </span>
               <button
                 type="button"
@@ -185,6 +218,7 @@ function AuthenticatedShell({
         <nav className="mobile-nav" aria-label="Mobile navigation">
           {navItems.map((item) => {
             const active = location.pathname === item.path;
+            const NavIcon = item.Icon;
             return (
               <button
                 key={item.path}
@@ -192,10 +226,13 @@ function AuthenticatedShell({
                 className={`mobile-nav-btn ${active ? "is-active" : ""}`}
                 onClick={() => navigate(item.path)}
               >
+                <span className="mobile-nav-icon">
+                  <NavIcon />
+                  {typeof item.count === "number" && item.count > 0 && (
+                    <span className="mobile-nav-dot" aria-hidden="true" />
+                  )}
+                </span>
                 <span>{item.label}</span>
-                {typeof item.count === "number" && item.count > 0 && (
-                  <span className="nav-count">{item.count}</span>
-                )}
               </button>
             );
           })}
@@ -257,52 +294,52 @@ function SessionGate() {
   }
 
   if (!session && !(previewMode && !isSupabaseConfigured)) {
+    const enterPreview = !isSupabaseConfigured
+      ? () => setPreviewMode(true)
+      : undefined;
+    const unauthKey =
+      location.pathname === "/login" ? "/signin" : location.pathname;
+
     return (
-      <AuthView
-        initialSignUpOpen={location.pathname === "/signup"}
-        onEnterPreview={
-          !isSupabaseConfigured ? () => setPreviewMode(true) : undefined
-        }
-      />
+      <PageTransition routeKey={unauthKey}>
+        <Routes location={location}>
+          <Route
+            path="/"
+            element={<WelcomeView onEnterPreview={enterPreview} />}
+          />
+          <Route
+            path="/signin"
+            element={<AuthView onEnterPreview={enterPreview} />}
+          />
+          <Route
+            path="/login"
+            element={<AuthView onEnterPreview={enterPreview} />}
+          />
+          <Route
+            path="/signup"
+            element={<SignUpView onEnterPreview={enterPreview} />}
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </PageTransition>
     );
   }
 
-  if (session && (!profile || profile.account_status !== "active")) {
-    return (
-      <>
-        <AuraBackground />
-        <main className="auth-viewport">
-          <div className="auth-shell">
-            <div className="auth-card" style={{ textAlign: "center" }}>
-              <img
-                className="auth-logo"
-                src="/ecg-logo.jpg"
-                alt="ECG logo"
-                referrerPolicy="no-referrer"
-              />
-              <h2>Account access pending</h2>
-              <p className="muted" style={{ marginBottom: 20 }}>
-                Your account has not been activated yet. Please contact your
-                internship coordinator.
-              </p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ width: "100%" }}
-                onClick={() => void sb?.auth.signOut()}
-              >
-                Sign out
-              </button>
-            </div>
-          </div>
-        </main>
-      </>
-    );
-  }
+  const effectiveProfile: Profile = profile ?? {
+    id: session?.user.id ?? PREVIEW_PROFILE.id,
+    full_name:
+      (session?.user.user_metadata?.full_name as string | undefined) ??
+      session?.user.email ??
+      PREVIEW_PROFILE.full_name,
+    intern_id: null,
+    role: "intern",
+    account_status: "active",
+    facility_id: null,
+  };
 
   return (
     <AuthenticatedShell
-      profile={profile ?? PREVIEW_PROFILE}
+      profile={session ? effectiveProfile : PREVIEW_PROFILE}
       previewMode={!session && previewMode}
       onSignOut={() => {
         if (session && sb) {

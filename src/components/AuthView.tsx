@@ -1,22 +1,21 @@
 import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import internsPhotoUrl from "../assets/images/ecg_interns_facility_1796788398394.jpg";
 import { isSupabaseConfigured, sb } from "../supabase";
 import {
+  ArrowLeftIcon,
   EyeIcon,
-  InfoCircleIcon,
   LockIcon,
   MailIcon,
 } from "./Icons";
-import { SignUpModal } from "./SignUpModal";
 
 export function AuthView({
   onEnterPreview,
-  initialSignUpOpen = false,
 }: {
   onEnterPreview?: () => void;
-  initialSignUpOpen?: boolean;
 }) {
+  const navigate = useNavigate();
   const [mode, setMode] = useState<"signin" | "reset">("signin");
-  const [signUpOpen, setSignUpOpen] = useState(initialSignUpOpen);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -98,63 +97,89 @@ export function AuthView({
   };
 
   return (
-    <>
-      <main className="signin-viewport">
-        <div className="signin-orb-canvas" aria-hidden="true">
-          <div className="signin-orb signin-orb-one" />
-          <div className="signin-orb signin-orb-two" />
-          <div className="signin-orb signin-orb-three" />
-        </div>
+    <div className="portal-auth-page">
+      <main className="portal-auth-shell">
+        {/* Left Visual Brand Panel */}
+        <section className="portal-photo-panel" aria-label="ECG Intern Attendance">
+          <img
+            className="portal-panel-bg"
+            src={internsPhotoUrl}
+            alt="ECG engineering interns collaborating at an operations facility"
+            referrerPolicy="no-referrer"
+          />
+          <div className="portal-panel-scrim" aria-hidden="true" />
 
-        <div className="signin-shell">
-          <div className="signin-device-card">
-            <header className="signin-hero">
-              <div className="signin-hero-zoom">
-                <img
-                  className="signin-hero-photo"
-                  src="/assets/aistudio/image_4a244adf.png"
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <div className="signin-hero-vignette" aria-hidden="true" />
+          <a
+            href="/"
+            className="portal-photo-brand"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/");
+            }}
+            aria-label="Go to ECG Intern Attendance welcome page"
+          >
+            <span className="ecg-logo-frame ecg-logo-lg portal-emblem-anim">
+              <img
+                className="ecg-logo-img"
+                src="/ecg-logo.jpg"
+                alt="Electricity Company of Ghana official emblem"
+                referrerPolicy="no-referrer"
+              />
+            </span>
+            <h1 className="portal-brand-heading">ECG Intern Attendance</h1>
+          </a>
+        </section>
 
-              <div className="signin-hero-content">
-                <span className="signin-welcome">Welcome</span>
-                <h1 className="signin-title">ECG Intern Attendance</h1>
-                <p className="signin-subtitle">
-                  {mode === "signin"
-                    ? "Sign in with your official internship account"
-                    : "Reset your internship account password"}
-                </p>
-              </div>
-            </header>
+        {/* Right Form Panel with Welcome Link + Clean Sign In UI */}
+        <section
+          className="portal-white-panel"
+          aria-label={mode === "signin" ? "Sign in form" : "Password reset form"}
+        >
+          <div className="portal-white-inner">
+            <div className="portal-right-top">
+              <a
+                href="/"
+                className="portal-welcome-link-light"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate("/");
+                }}
+              >
+                <ArrowLeftIcon />
+                <span>Welcome page</span>
+              </a>
+            </div>
 
-            <section
-              className="signin-glass-card"
-              aria-label={mode === "signin" ? "Sign in form" : "Password reset form"}
-            >
+            <div className="portal-form-card">
+              <h2 className="portal-form-title">
+                {mode === "signin" ? "Sign In" : "Reset Password"}
+              </h2>
+              <p className="portal-form-sub">
+                {mode === "signin"
+                  ? "Access your attendance dashboard with your internship credentials."
+                  : "Enter your registered email to receive a password reset link."}
+              </p>
+
               <div
                 key={`${mode}-${shakeCount}`}
                 className={shakeCount > 0 ? "signin-shake" : undefined}
               >
                 {mode === "signin" ? (
                   <form onSubmit={(e) => void handleSignIn(e)} noValidate>
-                    <div className="field-group signin-stagger-1">
-                      <label className="glass-label" htmlFor="auth-email">
+                    <div className="portal-field portal-stagger-1">
+                      <label className="portal-label" htmlFor="auth-email">
                         Email
                       </label>
                       <div
-                        className={`glass-input-wrap ${err && !email.trim() ? "has-error" : ""}`}
+                        className={`portal-input-wrap ${err && !email.trim() ? "has-error" : ""}`}
                       >
-                        <span className="glass-input-icon">
+                        <span className="portal-input-icon">
                           <MailIcon />
                         </span>
                         <input
                           id="auth-email"
                           type="email"
-                          className="glass-input"
+                          className="portal-input"
                           autoComplete="username"
                           placeholder="intern@ecggh.com"
                           value={email}
@@ -164,20 +189,20 @@ export function AuthView({
                       </div>
                     </div>
 
-                    <div className="field-group signin-stagger-2">
-                      <label className="glass-label" htmlFor="auth-password">
+                    <div className="portal-field portal-stagger-2">
+                      <label className="portal-label" htmlFor="auth-password">
                         Password
                       </label>
                       <div
-                        className={`glass-input-wrap ${err && !password ? "has-error" : ""}`}
+                        className={`portal-input-wrap ${err && !password ? "has-error" : ""}`}
                       >
-                        <span className="glass-input-icon">
+                        <span className="portal-input-icon">
                           <LockIcon />
                         </span>
                         <input
                           id="auth-password"
                           type={showPassword ? "text" : "password"}
-                          className="glass-input has-eye"
+                          className="portal-input has-eye"
                           autoComplete="current-password"
                           placeholder="Enter password"
                           value={password}
@@ -186,7 +211,7 @@ export function AuthView({
                         />
                         <button
                           type="button"
-                          className="glass-eye-btn"
+                          className="portal-eye-btn"
                           aria-label={
                             showPassword ? "Hide password" : "Show password"
                           }
@@ -197,16 +222,10 @@ export function AuthView({
                         </button>
                       </div>
 
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "flex-end",
-                          marginTop: 8,
-                        }}
-                      >
+                      <div className="portal-forgot-row">
                         <button
                           type="button"
-                          className="glass-link-muted"
+                          className="portal-link-subtle"
                           onClick={() => switchMode("reset")}
                         >
                           Forgot password?
@@ -214,10 +233,10 @@ export function AuthView({
                       </div>
                     </div>
 
-                    <div className="signin-stagger-3" style={{ marginTop: 18 }}>
+                    <div className="portal-submit-wrap portal-stagger-3">
                       <button
                         type="submit"
-                        className="btn-sapphire"
+                        className="btn-forest-primary"
                         disabled={busy}
                       >
                         {busy && <span className="spinner" aria-hidden="true" />}
@@ -227,20 +246,20 @@ export function AuthView({
                   </form>
                 ) : (
                   <form onSubmit={(e) => void handleReset(e)} noValidate>
-                    <div className="field-group signin-stagger-1">
-                      <label className="glass-label" htmlFor="reset-email">
-                        Official Email
+                    <div className="portal-field portal-stagger-1">
+                      <label className="portal-label" htmlFor="reset-email">
+                        Email
                       </label>
                       <div
-                        className={`glass-input-wrap ${err ? "has-error" : ""}`}
+                        className={`portal-input-wrap ${err ? "has-error" : ""}`}
                       >
-                        <span className="glass-input-icon">
+                        <span className="portal-input-icon">
                           <MailIcon />
                         </span>
                         <input
                           id="reset-email"
                           type="email"
-                          className="glass-input"
+                          className="portal-input"
                           autoComplete="username"
                           placeholder="intern@ecggh.com"
                           value={email}
@@ -250,26 +269,23 @@ export function AuthView({
                       </div>
                     </div>
 
-                    <div className="signin-stagger-2" style={{ marginTop: 18 }}>
+                    <div className="portal-submit-wrap portal-stagger-2">
                       <button
                         type="submit"
-                        className="btn-sapphire"
+                        className="btn-forest-primary"
                         disabled={busy}
                       >
                         {busy && <span className="spinner" aria-hidden="true" />}
                         <span>
-                          {busy ? "Sending link..." : "Send reset link"}
+                          {busy ? "Sending reset link..." : "Send reset link"}
                         </span>
                       </button>
                     </div>
 
-                    <div
-                      className="signin-stagger-3"
-                      style={{ textAlign: "center", marginTop: 14 }}
-                    >
+                    <div className="portal-switch-row portal-stagger-3">
                       <button
                         type="button"
-                        className="glass-link-muted"
+                        className="portal-link-subtle"
                         onClick={() => switchMode("signin")}
                       >
                         Back to sign in
@@ -281,56 +297,43 @@ export function AuthView({
 
               <div role="status" aria-live="polite">
                 {err && (
-                  <div className="glass-alert is-error">
+                  <div className="inline-alert is-error">
                     <span>{err}</span>
                   </div>
                 )}
                 {info && (
-                  <div className="glass-alert is-success">
+                  <div className="inline-alert is-success">
                     <span>{info}</span>
                   </div>
                 )}
               </div>
 
-              <div className="signin-secondary-row signin-stagger-4">
-                <span>Don&apos;t have an account? </span>
+              <p className="portal-switch-row portal-stagger-4">
+                Don&apos;t have an account?{" "}
                 <button
                   type="button"
-                  className="glass-link-accent"
-                  onClick={() => setSignUpOpen(true)}
+                  className="portal-link-bold"
+                  onClick={() => navigate("/signup")}
                 >
                   Create account
                 </button>
-              </div>
+              </p>
 
               {!isSupabaseConfigured && onEnterPreview && (
-                <div
-                  className="signin-stagger-4"
-                  style={{ textAlign: "center", marginTop: 12 }}
-                >
+                <div className="portal-switch-row portal-stagger-4">
                   <button
                     type="button"
-                    className="glass-link-muted"
+                    className="portal-link-subtle"
                     onClick={onEnterPreview}
                   >
                     Open Interface Preview
                   </button>
                 </div>
               )}
-
-              <footer className="signin-footer-helper signin-stagger-5">
-                <InfoCircleIcon />
-                <span>
-                  Accounts are provisioned and activated by your internship
-                  coordinator.
-                </span>
-              </footer>
-            </section>
+            </div>
           </div>
-        </div>
+        </section>
       </main>
-
-      <SignUpModal open={signUpOpen} onClose={() => setSignUpOpen(false)} />
-    </>
+    </div>
   );
 }
