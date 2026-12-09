@@ -30,30 +30,16 @@ type HeroTab = "checkin" | "station" | "window";
 
 const PREVIEW_FACILITIES: Facility[] = [
   {
-    id: "fac-evh",
-    name: "Electro-Volta House (Head Office)",
-    address: "28th February Road, Ministries, Accra",
-    geofence_radius: 180,
+    id: "fac-bortianor",
+    name: "ECG Bortianor Office",
+    address: "Bortianor, Ga South Municipal, Accra",
+    geofence_radius: 200,
     status: "active",
   },
   {
-    id: "fac-east",
-    name: "Accra East Regional Office",
-    address: "Ring Road East, Osu, Accra",
-    geofence_radius: 160,
-    status: "active",
-  },
-  {
-    id: "fac-west",
-    name: "Accra West Regional Office",
-    address: "Graphic Road, South Industrial Area, Accra",
-    geofence_radius: 160,
-    status: "active",
-  },
-  {
-    id: "fac-tema",
-    name: "Tema Regional Office",
-    address: "Community 1, Meridian Road, Tema",
+    id: "fac-uenr-lt",
+    name: "UENR LT BLOCK",
+    address: "University of Energy and Natural Resources, Sunyani",
     geofence_radius: 180,
     status: "active",
   },

@@ -9,32 +9,53 @@ import {
   StatusBadge,
 } from "./MotionPrimitives";
 
+const ADMIN_BOOTSTRAP_SQL = `-- Run in Supabase SQL Editor to activate admin permissions for mrkojo6957@gmail.com and configure the 2 GPS locations
+do $$
+declare
+  v_user record;
+  v_profile_id uuid;
+begin
+  for v_user in
+    select id, email, raw_user_meta_data
+    from auth.users
+    where lower(email) = 'mrkojo6957@gmail.com'
+  loop
+    update public.profiles
+    set auth_user_id = v_user.id, role = 'system_admin'::app_role, account_status = 'active'
+    where auth_user_id = v_user.id or lower(email) = 'mrkojo6957@gmail.com'
+    returning id into v_profile_id;
+
+    if v_profile_id is null then
+      insert into public.profiles (auth_user_id, email, full_name, role, account_status)
+      values (v_user.id, v_user.email, 'System Administrator', 'system_admin'::app_role, 'active')
+      returning id into v_profile_id;
+    end if;
+  end loop;
+end $$;
+
+update public.facilities set status = 'inactive'
+where name not in ('ECG Bortianor Office', 'UENR LT BLOCK');
+
+insert into public.facilities (name, address, latitude, longitude, geofence_radius, gps_accuracy_threshold, status)
+select 'ECG Bortianor Office', 'Bortianor, Ga South Municipal, Accra', 5.5407, -0.3424, 200, 60, 'active'
+where not exists (select 1 from public.facilities where name = 'ECG Bortianor Office');
+
+insert into public.facilities (name, address, latitude, longitude, geofence_radius, gps_accuracy_threshold, status)
+select 'UENR LT BLOCK', 'University of Energy and Natural Resources, Sunyani', 7.3511897, -2.3416943, 180, 60, 'active'
+where not exists (select 1 from public.facilities where name = 'UENR LT BLOCK');`;
+
 const PREVIEW_FACILITIES: Facility[] = [
   {
-    id: "fac-evh",
-    name: "Electro-Volta House (Head Office)",
-    address: "28th February Road, Ministries, Accra",
-    geofence_radius: 180,
+    id: "fac-bortianor",
+    name: "ECG Bortianor Office",
+    address: "Bortianor, Ga South Municipal, Accra",
+    geofence_radius: 200,
     status: "active",
   },
   {
-    id: "fac-east",
-    name: "Accra East Regional Office",
-    address: "Ring Road East, Osu, Accra",
-    geofence_radius: 160,
-    status: "active",
-  },
-  {
-    id: "fac-west",
-    name: "Accra West Regional Office",
-    address: "Graphic Road, South Industrial Area, Accra",
-    geofence_radius: 160,
-    status: "active",
-  },
-  {
-    id: "fac-tema",
-    name: "Tema Regional Office",
-    address: "Community 1, Meridian Road, Tema",
+    id: "fac-uenr-lt",
+    name: "UENR LT BLOCK",
+    address: "University of Energy and Natural Resources, Sunyani",
     geofence_radius: 180,
     status: "active",
   },
@@ -82,14 +103,14 @@ export function AdminDashboard({
             full_name: "Preview User",
             intern_id: "ECG-PREVIEW",
             email: "intern@ecggh.com",
-            facility_id: previewFacilityId ?? "fac-evh",
+            facility_id: previewFacilityId ?? "fac-bortianor",
             account_status: "active",
           },
         ]
       : []
   );
   const [bulkFacilityId, setBulkFacilityId] = useState<string>(
-    previewFacilityId ?? "fac-evh"
+    previewFacilityId ?? "fac-bortianor"
   );
   const [bulkAssignBusy, setBulkAssignBusy] = useState(false);
   const [savingInternId, setSavingInternId] = useState<string | null>(null);
@@ -447,11 +468,36 @@ export function AdminDashboard({
       </div>
 
       {!previewMode && !dbAdminSynced && (
-        <div className="inline-alert is-error" style={{ marginBottom: 0 }}>
+        <div
+          className="inline-alert is-error"
+          style={{
+            marginBottom: 0,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
           <span>
-            Database admin permissions are not yet active for this account in Supabase. Run the{" "}
-            <span className="mono">007_admin_email_bootstrap.sql</span> migration in your Supabase SQL Editor to enable full intern roster and building assignment queries.
+            Database admin permissions are not yet active in Supabase. Paste and run the setup SQL in your Supabase SQL Editor, then refresh this page.
           </span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-compact"
+            onClick={() => {
+              void navigator.clipboard
+                ?.writeText(ADMIN_BOOTSTRAP_SQL)
+                .then(() =>
+                  onToast("success", "Admin & GPS SQL copied to clipboard.")
+                )
+                .catch(() =>
+                  onToast("error", "Could not copy SQL automatically.")
+                );
+            }}
+          >
+            Copy Setup SQL
+          </button>
         </div>
       )}
 

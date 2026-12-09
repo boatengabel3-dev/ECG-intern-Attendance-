@@ -47,10 +47,8 @@ const PREVIEW_PROFILE: Profile = {
 };
 
 const PREVIEW_FACILITY_NAMES: Record<string, string> = {
-  "fac-evh": "Electro-Volta House (Head Office)",
-  "fac-east": "Accra East Regional Office",
-  "fac-west": "Accra West Regional Office",
-  "fac-tema": "Tema Regional Office",
+  "fac-bortianor": "ECG Bortianor Office",
+  "fac-uenr-lt": "UENR LT BLOCK",
 };
 
 function getInitials(name: string | null | undefined): string {
@@ -274,7 +272,7 @@ function SessionGate() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [previewMode, setPreviewMode] = useState(false);
   const [previewFacilityId, setPreviewFacilityId] = useState<string | null>(
-    "fac-evh"
+    "fac-bortianor"
   );
 
   useEffect(() => {
