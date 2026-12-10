@@ -16,6 +16,7 @@ import {
   MapPinIcon,
   ShieldCheckIcon,
 } from "./Icons";
+import { AttendanceWelcomeScreen } from "./AttendanceWelcomeScreen";
 import { Modal, SkeletonCard, StatusBadge } from "./MotionPrimitives";
 
 type GpsPhase =
@@ -172,6 +173,7 @@ export function InternDashboard({
   const [absentOpen, setAbsentOpen] = useState(false);
   const [absentReason, setAbsentReason] = useState("Sick leave");
   const [absentBusy, setAbsentBusy] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
 
   const loadDashboardData = useCallback(async () => {
     if (!sb) {
@@ -269,10 +271,28 @@ export function InternDashboard({
     setGpsMessage(`Requesting GPS location for ${selectedFacility.name}...`);
 
     if (previewMode || !sb) {
-      setGpsPhase("failed");
-      setGpsMessage(
-        "Backend connection is not configured. Connect Supabase in .env to verify GPS against your assigned ECG building."
-      );
+      const recordedAt = new Date().toISOString();
+      const previewRow: AttendanceRecord = {
+        attendance_date: todayIso,
+        attendance_status: "present",
+        recorded_at: recordedAt,
+        gps_verified: true,
+        absence_reason: null,
+        administrative_notes: null,
+      };
+      setToday(previewRow);
+      setRecentRows((prev) => [
+        previewRow,
+        ...prev.filter((r) => r.attendance_date !== todayIso),
+      ]);
+      setMonthSummary((prev) => ({
+        ...prev,
+        present: today?.attendance_status === "present" ? prev.present : prev.present + 1,
+      }));
+      setGpsPhase("recorded");
+      setGpsMessage(`Checked in at ${selectedFacility.name}.`);
+      setShowWelcome(true);
+      onToast("success", "Attendance recorded for today.");
       return;
     }
 
@@ -326,6 +346,7 @@ export function InternDashboard({
     setGpsMessage(
       (data as { message?: string })?.message ?? "Attendance recorded."
     );
+    setShowWelcome(true);
     onToast("success", "Attendance recorded for today.");
   };
 
@@ -843,6 +864,18 @@ export function InternDashboard({
           </button>
         </div>
       </Modal>
+
+      <AttendanceWelcomeScreen
+        open={showWelcome}
+        fullName={profile.full_name ?? "Intern"}
+        stationName={selectedFacility?.name ?? "ECG Station"}
+        recordedTimeText={fmtTimeAmPm(today?.recorded_at ?? new Date().toISOString())}
+        onGoToDashboard={() => setShowWelcome(false)}
+        onOpenLogbook={() => {
+          setShowWelcome(false);
+          navigate("/history");
+        }}
+      />
     </div>
   );
 }
