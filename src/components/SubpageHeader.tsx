@@ -129,16 +129,27 @@ export function SubpageHeader({
             viewBox="0 0 1200 100"
             preserveAspectRatio="none"
           >
+            <defs>
+              <linearGradient id="ecgSubpageBlueGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="var(--ecg-wave-grad-start)" />
+                <stop offset="52%" stopColor="var(--ecg-wave-grad-mid)" />
+                <stop offset="100%" stopColor="var(--ecg-wave-grad-end)" />
+              </linearGradient>
+            </defs>
             <path
-              d="M0,46 C180,86 330,86 520,42 C710,-2 885,14 1045,44 C1120,58 1168,42 1200,22 L1200,100 L0,100 Z"
+              d="M0,0 L1200,0 L1200,27 C1020,59 820,-1 600,33 C380,67 160,69 0,35 Z"
+              fill="url(#ecgSubpageBlueGrad)"
+            />
+            <path
+              d="M0,34 C160,68 380,66 600,32 C820,-2 1020,58 1200,26 L1200,62 C1020,94 820,34 600,68 C380,102 160,104 0,70 Z"
               fill="#FACC15"
             />
             <path
-              d="M0,60 C190,96 345,96 535,54 C725,12 900,28 1058,56 C1130,68 1172,54 1200,36 L1200,100 L0,100 Z"
+              d="M0,46 C160,80 380,78 600,44 C820,10 1020,70 1200,38 L1200,62 C1020,94 820,34 600,68 C380,102 160,104 0,70 Z"
               fill="#DC2626"
             />
             <path
-              d="M0,74 C205,104 360,104 550,68 C740,32 915,44 1070,68 C1138,78 1174,66 1200,52 L1200,100 L0,100 Z"
+              d="M0,58 C160,92 380,90 600,56 C820,22 1020,82 1200,50 L1200,62 C1020,94 820,34 600,68 C380,102 160,104 0,70 Z"
               fill="#16A34A"
             />
           </svg>

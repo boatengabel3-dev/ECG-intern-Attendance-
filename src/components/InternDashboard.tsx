@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import internsPhotoUrl from "../assets/images/ecg_interns_facility_1796788398394.jpg";
 import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
-import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
 import { sb } from "../supabase";
 import type { AttendanceRecord, Facility, Holiday, Profile } from "../types";
 import {
@@ -435,18 +434,12 @@ export function InternDashboard({
   }
 
   const spotlightImg =
-    activeTab === "checkin"
-      ? stationPhotoUrl
-      : activeTab === "station"
-        ? internsPhotoUrl
-        : heroBgUrl;
+    activeTab === "station" ? internsPhotoUrl : stationPhotoUrl;
 
   const spotlightAlt =
-    activeTab === "checkin"
-      ? "Electricity Company of Ghana substation and operations center"
-      : activeTab === "station"
-        ? "ECG interns and engineers reviewing station plans"
-        : "Electricity Company of Ghana headquarters campus";
+    activeTab === "station"
+      ? "ECG interns and engineers reviewing station plans"
+      : "Electricity Company of Ghana substation and operations center";
 
   return (
     <div className="ecg-sample-home">

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
+import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import { isSupabaseConfigured, sb } from "../supabase";
 import {
   ArrowLeftIcon,
@@ -103,8 +103,8 @@ export function SignUpView({
         <section className="portal-photo-panel" aria-label="ECG Intern Attendance">
           <img
             className="portal-panel-bg"
-            src={heroBgUrl}
-            alt="Electricity Company of Ghana campus architecture"
+            src={stationPhotoUrl}
+            alt="Electricity Company of Ghana substation and operations center"
             referrerPolicy="no-referrer"
           />
           <div className="portal-panel-scrim" aria-hidden="true" />

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
+import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import { sb } from "../supabase";
 import type { Holiday } from "../types";
 import { CalendarEmptyIcon, CalendarIcon } from "./Icons";
@@ -89,8 +89,8 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
           </div>
           <div className="formal-banner-thumb" aria-hidden="true">
             <img
-              src={heroBgUrl}
-              alt="Electricity Company of Ghana campus"
+              src={stationPhotoUrl}
+              alt="Electricity Company of Ghana operations facility"
               referrerPolicy="no-referrer"
             />
           </div>

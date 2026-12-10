@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
+import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import { isSupabaseConfigured } from "../supabase";
 import {
   ArrowRightIcon,
@@ -44,8 +44,8 @@ export function WelcomeView({
         >
           <img
             className="welcome-brand-bg"
-            src={heroBgUrl}
-            alt="Electricity Company of Ghana campus architecture"
+            src={stationPhotoUrl}
+            alt="Electricity Company of Ghana substation and operations center"
             referrerPolicy="no-referrer"
           />
           <div className="welcome-brand-scrim" aria-hidden="true" />

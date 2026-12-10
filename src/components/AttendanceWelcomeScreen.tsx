@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
+import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import { BookOpenIcon, HomeIcon, SparkleIcon } from "./Icons";
 
 const CONFETTI_PIECES = [
@@ -102,7 +102,7 @@ export function AttendanceWelcomeScreen({
         {/* Subtle dark-mode architectural backdrop */}
         <img
           className="ecg-welcome-dark-photo"
-          src={heroBgUrl}
+          src={stationPhotoUrl}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"

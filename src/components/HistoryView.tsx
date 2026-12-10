@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import heroBgUrl from "../assets/images/welcome_ecg_hero_bg_1796788397801.jpg";
+import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
 import { sb } from "../supabase";
 import type { AttendanceRecord } from "../types";
 import { CalendarEmptyIcon } from "./Icons";
@@ -123,8 +123,8 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
           </div>
           <div className="formal-banner-thumb" aria-hidden="true">
             <img
-              src={heroBgUrl}
-              alt="ECG corporate facility"
+              src={stationPhotoUrl}
+              alt="Electricity Company of Ghana operations facility"
               referrerPolicy="no-referrer"
             />
           </div>

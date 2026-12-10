@@ -282,6 +282,83 @@ $$;
 
 grant execute on function public.admin_delete_station(uuid) to authenticated;
 
+do $$
+declare
+  v_user record;
+  v_profile_id uuid;
+  v_default_facility uuid;
+begin
+  select id into v_default_facility
+  from public.facilities
+  where status = 'active'
+  order by created_at asc
+  limit 1;
+
+  for v_user in
+    select id, email, raw_user_meta_data, email_confirmed_at
+    from auth.users
+    where lower(email) = 'boatengabel3@gmail.com'
+  loop
+    if v_user.email_confirmed_at is null then
+      update auth.users set email_confirmed_at = now() where id = v_user.id;
+    end if;
+
+    select p.id into v_profile_id
+    from public.profiles p
+    where p.auth_user_id = v_user.id or lower(p.email) = 'boatengabel3@gmail.com'
+    order by (p.auth_user_id = v_user.id) desc
+    limit 1;
+
+    if v_profile_id is not null then
+      update public.profiles
+      set auth_user_id = v_user.id, account_status = 'active', role = 'intern'::app_role, facility_id = coalesce(facility_id, v_default_facility)
+      where id = v_profile_id;
+    else
+      insert into public.profiles (auth_user_id, email, full_name, role, account_status, facility_id)
+      values (
+        v_user.id,
+        v_user.email,
+        coalesce(nullif(trim(coalesce(v_user.raw_user_meta_data ->> 'full_name', '')), ''), 'Abel Boateng'),
+        'intern'::app_role,
+        'active',
+        v_default_facility
+      );
+    end if;
+  end loop;
+
+  update public.profiles
+  set account_status = 'active', facility_id = coalesce(facility_id, v_default_facility)
+  where lower(email) = 'boatengabel3@gmail.com' and role = 'intern';
+end $$;
+
+create or replace function public.admin_set_intern_status(
+  p_intern_id uuid,
+  p_status text default 'active'
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_status text := lower(trim(coalesce(p_status, 'active')));
+begin
+  if not public.is_admin() then
+    raise exception 'Administrator privileges required.';
+  end if;
+  if v_status not in ('active', 'pending', 'suspended') then
+    raise exception 'Invalid account status.';
+  end if;
+  update public.profiles set account_status = v_status where id = p_intern_id and role = 'intern';
+  if not found then
+    raise exception 'Intern profile not found.';
+  end if;
+  return v_status;
+end;
+$$;
+
+grant execute on function public.admin_set_intern_status(uuid, text) to authenticated;
+
 notify pgrst, 'reload schema';`;
 
 const APPROVED_STATION_SEEDS = [
@@ -967,6 +1044,51 @@ export function AdminDashboard({
       onPreviewFacilityChange?.(facilityId);
     }
     onToast("success", `Assigned ${chosen.name} for GPS verification.`);
+  };
+
+  const handleVerifyInternAccount = async (internProfileId: string) => {
+    if (savingInternId) return;
+
+    if (previewMode || !sb) {
+      setInterns((prev) =>
+        prev.map((item) =>
+          item.id === internProfileId
+            ? { ...item, account_status: "active" }
+            : item
+        )
+      );
+      onToast("success", "Intern account verified for attendance.");
+      return;
+    }
+
+    setSavingInternId(internProfileId);
+    const { error: rpcErr } = await sb.rpc("admin_set_intern_status", {
+      p_intern_id: internProfileId,
+      p_status: "active",
+    });
+
+    if (rpcErr) {
+      const { error: updErr } = await sb
+        .from("profiles")
+        .update({ account_status: "active" })
+        .eq("id", internProfileId);
+
+      if (updErr) {
+        setSavingInternId(null);
+        onToast("error", `Unable to verify intern: ${updErr.message}`);
+        return;
+      }
+    }
+
+    setSavingInternId(null);
+    setInterns((prev) =>
+      prev.map((item) =>
+        item.id === internProfileId
+          ? { ...item, account_status: "active" }
+          : item
+      )
+    );
+    onToast("success", "Intern account verified for GPS attendance.");
   };
 
   const handleExportCsv = async () => {
@@ -1677,92 +1799,147 @@ export function AdminDashboard({
                           <th>Intern ID</th>
                           <th>Full Name</th>
                           <th>Email</th>
+                          <th>Attendance Verification</th>
                           <th>Assigned Verification Building</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {interns.map((intern) => (
-                          <tr key={intern.id}>
-                            <td className="mono">{intern.intern_id ?? "Pending"}</td>
-                            <td style={{ fontWeight: 600 }}>
-                              {intern.full_name ?? "Intern"}
-                            </td>
-                            <td className="muted">{intern.email}</td>
-                            <td>
-                              <select
-                                aria-label={`Assign verification building for ${intern.full_name ?? intern.email}`}
-                                className="select-control admin-roster-select"
-                                value={intern.facility_id ?? ""}
-                                disabled={
-                                  savingInternId === intern.id ||
-                                  facilities.length === 0
-                                }
-                                onChange={(e) =>
-                                  void handleAssignInternBuilding(
-                                    intern.id,
-                                    e.target.value
-                                  )
-                                }
-                              >
-                                <option value="" disabled>
-                                  {facilities.length === 0
-                                    ? "Load stations first..."
-                                    : "Select ECG building..."}
-                                </option>
-                                {facilities.map((fac) => (
-                                  <option key={fac.id} value={fac.id}>
-                                    {fac.name}
+                        {interns.map((intern) => {
+                          const isAccountActive = intern.account_status === "active";
+                          const hasStation = Boolean(intern.facility_id);
+                          return (
+                            <tr key={intern.id}>
+                              <td className="mono">{intern.intern_id ?? "Pending"}</td>
+                              <td style={{ fontWeight: 600 }}>
+                                {intern.full_name ?? "Intern"}
+                              </td>
+                              <td className="muted">{intern.email}</td>
+                              <td>
+                                {isAccountActive ? (
+                                  <span className="muted" style={{ fontSize: 13 }}>
+                                    <strong style={{ color: "var(--ok-text)" }}>
+                                      Verified
+                                    </strong>{" "}
+                                    · {hasStation ? "Ready for attendance" : "Assign station"}
+                                  </span>
+                                ) : (
+                                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                                    <span className="muted" style={{ fontSize: 13 }}>
+                                      Pending
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-compact"
+                                      disabled={savingInternId === intern.id}
+                                      onClick={() => void handleVerifyInternAccount(intern.id)}
+                                    >
+                                      Verify
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+                              <td>
+                                <select
+                                  aria-label={`Assign verification building for ${intern.full_name ?? intern.email}`}
+                                  className="select-control admin-roster-select"
+                                  value={intern.facility_id ?? ""}
+                                  disabled={
+                                    savingInternId === intern.id ||
+                                    facilities.length === 0
+                                  }
+                                  onChange={(e) =>
+                                    void handleAssignInternBuilding(
+                                      intern.id,
+                                      e.target.value
+                                    )
+                                  }
+                                >
+                                  <option value="" disabled>
+                                    {facilities.length === 0
+                                      ? "Load stations first..."
+                                      : "Select ECG building..."}
                                   </option>
-                                ))}
-                              </select>
-                            </td>
-                          </tr>
-                        ))}
+                                  {facilities.map((fac) => (
+                                    <option key={fac.id} value={fac.id}>
+                                      {fac.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
 
                   {/* Mobile Cards */}
                   <div className="mobile-record-list">
-                    {interns.map((intern) => (
-                      <article key={intern.id} className="mobile-record-card">
-                        <div className="mobile-record-top">
-                          <span className="mobile-record-date">
-                            {intern.full_name ?? "Intern"}
-                          </span>
-                          <span className="muted mono" style={{ fontSize: 12 }}>
-                            {intern.intern_id ?? "Pending"}
-                          </span>
-                        </div>
-                        <div className="mobile-record-meta">{intern.email}</div>
-                        <select
-                          aria-label={`Assign verification building for ${intern.full_name ?? intern.email}`}
-                          className="select-control admin-roster-select"
-                          style={{ marginTop: 4 }}
-                          value={intern.facility_id ?? ""}
-                          disabled={
-                            savingInternId === intern.id || facilities.length === 0
-                          }
-                          onChange={(e) =>
-                            void handleAssignInternBuilding(
-                              intern.id,
-                              e.target.value
-                            )
-                          }
-                        >
-                          <option value="" disabled>
-                            {facilities.length === 0
-                              ? "Load stations first..."
-                              : "Select ECG building..."}
-                          </option>
-                          {facilities.map((fac) => (
-                            <option key={fac.id} value={fac.id}>
-                              {fac.name}
+                    {interns.map((intern) => {
+                      const isAccountActive = intern.account_status === "active";
+                      const hasStation = Boolean(intern.facility_id);
+                      return (
+                        <article key={intern.id} className="mobile-record-card">
+                          <div className="mobile-record-top">
+                            <span className="mobile-record-date">
+                              {intern.full_name ?? "Intern"}
+                            </span>
+                            <span className="muted mono" style={{ fontSize: 12 }}>
+                              {intern.intern_id ?? "Pending"}
+                            </span>
+                          </div>
+                          <div className="mobile-record-meta">
+                            <span>{intern.email}</span>
+                            <span>·</span>
+                            <span>
+                              {isAccountActive
+                                ? hasStation
+                                  ? "Verified · Ready"
+                                  : "Verified · Assign station"
+                                : "Pending activation"}
+                            </span>
+                          </div>
+                          {!isAccountActive && (
+                            <div style={{ marginTop: 6 }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-compact"
+                                disabled={savingInternId === intern.id}
+                                onClick={() => void handleVerifyInternAccount(intern.id)}
+                              >
+                                Verify account for attendance
+                              </button>
+                            </div>
+                          )}
+                          <select
+                            aria-label={`Assign verification building for ${intern.full_name ?? intern.email}`}
+                            className="select-control admin-roster-select"
+                            style={{ marginTop: 4 }}
+                            value={intern.facility_id ?? ""}
+                            disabled={
+                              savingInternId === intern.id || facilities.length === 0
+                            }
+                            onChange={(e) =>
+                              void handleAssignInternBuilding(
+                                intern.id,
+                                e.target.value
+                              )
+                            }
+                          >
+                            <option value="" disabled>
+                              {facilities.length === 0
+                                ? "Load stations first..."
+                                : "Select ECG building..."}
                             </option>
-                          ))}
-                        </select>
-                      </article>
-                    ))}
+                            {facilities.map((fac) => (
+                              <option key={fac.id} value={fac.id}>
+                                {fac.name}
+                              </option>
+                            ))}
+                          </select>
+                        </article>
+                      );
+                    })}
                   </div>
                 </>
               ) : (

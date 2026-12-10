@@ -4556,26 +4556,47 @@ tbody tr:hover {
 
 /* ---- Shared Header across Home, History, Holidays, Alerts & Admin ---- */
 .ecg-subpage-header {
+  --ecg-wave-grad-start: #0D295B;
+  --ecg-wave-grad-mid: #154086;
+  --ecg-wave-grad-end: #1D4ED8;
   position: relative;
   z-index: 30;
-  background: linear-gradient(96deg, #0D295B 0%, #154086 52%, #1D4ED8 100%);
+  background: transparent;
   color: #FFFFFF;
-  border-radius: 0 0 28px 28px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+  filter: drop-shadow(0 4px 10px rgba(15, 23, 42, 0.14));
 }
 
 :root.dark .ecg-subpage-header {
-  background: linear-gradient(96deg, #091B3D 0%, #113067 52%, #19449B 100%);
+  --ecg-wave-grad-start: #091B3D;
+  --ecg-wave-grad-mid: #113067;
+  --ecg-wave-grad-end: #19449B;
 }
 
 .ecg-subpage-bg {
-  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 53px;
+  background: linear-gradient(
+    90deg,
+    var(--ecg-wave-grad-start) 0%,
+    var(--ecg-wave-grad-mid) 52%,
+    var(--ecg-wave-grad-end) 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+@media (min-width: 768px) {
+  .ecg-subpage-bg {
+    bottom: 65px;
+  }
 }
 
 .ecg-subpage-wave-wrap {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
   overflow: hidden;
   pointer-events: none;
   z-index: 1;
@@ -4587,13 +4608,13 @@ tbody tr:hover {
   right: 0;
   bottom: 0;
   width: 100%;
-  height: 44px;
+  height: 54px;
   display: block;
 }
 
 @media (min-width: 768px) {
   .ecg-subpage-wave-svg {
-    height: 54px;
+    height: 66px;
   }
 }
 
@@ -4602,12 +4623,12 @@ tbody tr:hover {
   z-index: 2;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 14px 16px 46px;
+  padding: 14px 16px 56px;
 }
 
 @media (min-width: 768px) {
   .ecg-subpage-header-inner {
-    padding: 16px 24px 56px;
+    padding: 16px 24px 68px;
   }
 }
 
