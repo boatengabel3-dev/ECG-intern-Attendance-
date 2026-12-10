@@ -329,19 +329,74 @@ export function InternDashboard({
       return;
     }
 
-    const pos = await new Promise<GeolocationPosition>((res, rej) =>
-      navigator.geolocation.getCurrentPosition(res, rej, {
+    if (!("geolocation" in navigator)) {
+      setGpsPhase("failed");
+      setGpsMessage(
+        "This browser does not support GPS location services. Please open the portal in Chrome or Safari on your device."
+      );
+      return;
+    }
+
+    const getPos = (options: PositionOptions) =>
+      new Promise<GeolocationPosition>((res, rej) =>
+        navigator.geolocation.getCurrentPosition(res, rej, options)
+      );
+
+    let pos: GeolocationPosition | null = null;
+    let geoErr: GeolocationPositionError | null = null;
+
+    try {
+      pos = await getPos({
         enableHighAccuracy: true,
-        timeout: 20000,
-        maximumAge: 0,
-      })
-    ).catch(() => null);
+        timeout: 12000,
+        maximumAge: 10000,
+      });
+    } catch (err) {
+      geoErr = err as GeolocationPositionError;
+      if (geoErr?.code !== 1) {
+        setGpsMessage(
+          `Retrying network/Wi-Fi location for ${selectedFacility.name}...`
+        );
+        try {
+          pos = await getPos({
+            enableHighAccuracy: false,
+            timeout: 12000,
+            maximumAge: 15000,
+          });
+          geoErr = null;
+        } catch (fallbackErr) {
+          geoErr = fallbackErr as GeolocationPositionError;
+        }
+      }
+    }
 
     if (!pos) {
       setGpsPhase("failed");
-      setGpsMessage(
-        "Location access is required to mark attendance. Please enable GPS permissions and retry."
-      );
+      const rawMsg = (geoErr?.message ?? "").toLowerCase();
+      if (
+        rawMsg.includes("permissions policy") ||
+        rawMsg.includes("disabled in this document")
+      ) {
+        setGpsMessage(
+          "Location is blocked inside this embedded preview frame. Open the app directly in your browser tab and allow Location access."
+        );
+      } else if (geoErr?.code === 1) {
+        setGpsMessage(
+          "Location permission was denied. Tap the site icon in your browser address bar, set Location to Allow, and retry."
+        );
+      } else if (geoErr?.code === 2) {
+        setGpsMessage(
+          "Your device could not determine a GPS/Wi-Fi location fix. Turn on Device Location (GPS) and retry."
+        );
+      } else if (geoErr?.code === 3) {
+        setGpsMessage(
+          "GPS signal timed out indoors. Move near a window or outdoors and retry."
+        );
+      } else {
+        setGpsMessage(
+          "Location access is required to mark attendance. Please enable GPS permissions and retry."
+        );
+      }
       return;
     }
 
@@ -362,12 +417,20 @@ export function InternDashboard({
 
     if (error) {
       const ctx = (
-        error as { context?: { json?: () => Promise<{ error?: string }> } }
+        error as {
+          context?: {
+            clone?: () => { text?: () => Promise<string> };
+            json?: () => Promise<{ error?: string }>;
+          };
+          message?: string;
+        }
       ).context;
       const errBody = await ctx?.json?.().catch(() => null);
       setGpsPhase("failed");
       setGpsMessage(
-        errBody?.error ?? "Location verification failed. Please try again."
+        errBody?.error ??
+          (error as { message?: string }).message ??
+          "Location verification failed. Please try again."
       );
       return;
     }

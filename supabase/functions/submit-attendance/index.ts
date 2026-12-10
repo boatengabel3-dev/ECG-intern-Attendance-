@@ -158,7 +158,8 @@ Deno.serve(async (req) => {
         409
       );
     }
-    if (ac > f.gps_accuracy_threshold) {
+    const effectiveAccuracyLimit = Math.max(Number(f.gps_accuracy_threshold) || 60, 100);
+    if (ac > effectiveAccuracyLimit) {
       return json(
         {
           error:
