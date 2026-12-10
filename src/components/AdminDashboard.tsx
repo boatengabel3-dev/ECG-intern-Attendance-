@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb } from "../supabase";
 import type { AttendanceRecord, Facility, InternRosterItem } from "../types";
-import { BuildingIcon, CalendarEmptyIcon, MapPinIcon } from "./Icons";
+import {
+  DEFAULT_ATTENDANCE_WINDOW,
+  fetchAttendanceWindow,
+  formatWindowRange,
+  isValidHhmm,
+  loadCachedAttendanceWindow,
+  saveCachedAttendanceWindow,
+} from "../attendanceWindow";
+import { BuildingIcon, CalendarEmptyIcon, ClockIcon, MapPinIcon, TrashIcon } from "./Icons";
 import {
   Modal,
   SkeletonStatsRow,
@@ -164,6 +172,116 @@ $$;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.admin_assign_station(uuid, uuid) to authenticated;
 
+create table if not exists public.attendance_settings (
+  id text primary key default 'default',
+  open_time text not null default '04:00',
+  close_time text not null default '08:05',
+  updated_by uuid references public.profiles(id),
+  updated_at timestamptz not null default now(),
+  constraint chk_open_time_hhmm check (open_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  constraint chk_close_time_hhmm check (close_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  constraint chk_close_after_open check (close_time > open_time)
+);
+
+insert into public.attendance_settings (id, open_time, close_time)
+values ('default', '04:00', '08:05')
+on conflict (id) do nothing;
+
+grant select on table public.attendance_settings to anon, authenticated;
+grant insert, update on table public.attendance_settings to authenticated;
+alter table public.attendance_settings enable row level security;
+
+drop policy if exists att_settings_read on public.attendance_settings;
+create policy att_settings_read on public.attendance_settings
+for select using (auth.uid() is not null);
+
+drop policy if exists att_settings_admin on public.attendance_settings;
+create policy att_settings_admin on public.attendance_settings
+for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists att_admin_insert on public.attendance_records;
+create policy att_admin_insert on public.attendance_records
+for insert with check (public.is_admin());
+
+drop policy if exists att_admin_update on public.attendance_records;
+create policy att_admin_update on public.attendance_records
+for update using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists audit_admin_insert on public.attendance_audit_logs;
+create policy audit_admin_insert on public.attendance_audit_logs
+for insert with check (public.is_admin());
+
+create or replace function public.admin_update_attendance_window(
+  p_open_time text,
+  p_close_time text
+)
+returns table (
+  open_time text,
+  close_time text,
+  updated_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_admin_id uuid;
+  v_open text := trim(coalesce(p_open_time, ''));
+  v_close text := trim(coalesce(p_close_time, ''));
+begin
+  if not public.is_admin() then
+    raise exception 'Administrator privileges required to update attendance time.';
+  end if;
+  if v_open !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' or v_close !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+    raise exception 'Times must use 24-hour HH:MM format.';
+  end if;
+  if v_close <= v_open then
+    raise exception 'Closing time must be later than opening time.';
+  end if;
+
+  select id into v_admin_id from public.profiles where auth_user_id = auth.uid() limit 1;
+
+  insert into public.attendance_settings (id, open_time, close_time, updated_by, updated_at)
+  values ('default', v_open, v_close, v_admin_id, now())
+  on conflict (id) do update
+  set open_time = excluded.open_time, close_time = excluded.close_time, updated_by = excluded.updated_by, updated_at = now();
+
+  return query
+  select s.open_time, s.close_time, s.updated_at from public.attendance_settings s where s.id = 'default';
+end;
+$$;
+
+grant execute on function public.admin_update_attendance_window(text, text) to authenticated;
+
+insert into public.facilities (name, address, latitude, longitude, geofence_radius, gps_accuracy_threshold, status)
+select 'UENR Campus (Any Part)', 'Any part within UENR Sunyani main campus environment', 7.3504, -2.3422, 850, 80, 'active'
+where not exists (select 1 from public.facilities where name = 'UENR Campus (Any Part)');
+
+create or replace function public.admin_delete_station(
+  p_facility_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Administrator privileges required to delete verification stations.';
+  end if;
+  if p_facility_id is null then
+    raise exception 'Station ID is required.';
+  end if;
+
+  update public.profiles set facility_id = null where facility_id = p_facility_id;
+  update public.attendance_records set facility_id = null where facility_id = p_facility_id;
+  delete from public.facilities where id = p_facility_id;
+  return found;
+end;
+$$;
+
+grant execute on function public.admin_delete_station(uuid) to authenticated;
+
 notify pgrst, 'reload schema';`;
 
 const APPROVED_STATION_SEEDS = [
@@ -185,6 +303,16 @@ const APPROVED_STATION_SEEDS = [
     longitude: -2.3416943,
     geofence_radius: 180,
     gps_accuracy_threshold: 60,
+    status: "active",
+  },
+  {
+    previewId: "fac-uenr-campus",
+    name: "UENR Campus (Any Part)",
+    address: "Any part within UENR Sunyani main campus environment",
+    latitude: 7.3504,
+    longitude: -2.3422,
+    geofence_radius: 850,
+    gps_accuracy_threshold: 80,
     status: "active",
   },
 ];
@@ -267,8 +395,24 @@ export function AdminDashboard({
   // Correction modal state
   const [editingRow, setEditingRow] = useState<AttendanceRecord | null>(null);
   const [editStatus, setEditStatus] = useState("excused");
+  const [editTime, setEditTime] = useState("07:30");
   const [editReason, setEditReason] = useState("");
   const [editBusy, setEditBusy] = useState(false);
+
+  // Manual attendance time entry / adjustment modal state
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualInternId, setManualInternId] = useState("");
+  const [manualStatus, setManualStatus] = useState("present");
+  const [manualTime, setManualTime] = useState("07:30");
+  const [manualReason, setManualReason] = useState("Admin attendance entry");
+  const [manualBusy, setManualBusy] = useState(false);
+
+  // Attendance window schedule state (GMT)
+  const initialWindow = useMemo(() => loadCachedAttendanceWindow(), []);
+  const [savedWindow, setSavedWindow] = useState(initialWindow);
+  const [openTimeInput, setOpenTimeInput] = useState(initialWindow.openTime);
+  const [closeTimeInput, setCloseTimeInput] = useState(initialWindow.closeTime);
+  const [windowBusy, setWindowBusy] = useState(false);
 
   // Add holiday modal state
   const [holidayModalOpen, setHolidayModalOpen] = useState(false);
@@ -285,6 +429,10 @@ export function AdminDashboard({
   const [stationLng, setStationLng] = useState("-0.3424");
   const [stationRadius, setStationRadius] = useState("200");
   const [stationBusy, setStationBusy] = useState(false);
+
+  // Delete station confirmation state
+  const [deletingStation, setDeletingStation] = useState<Facility | null>(null);
+  const [deleteStationBusy, setDeleteStationBusy] = useState(false);
 
   const fetchDay = useCallback(async () => {
     if (!sb) {
@@ -346,6 +494,10 @@ export function AdminDashboard({
     } else {
       setBulkFacilityId("");
     }
+    const winCfg = await fetchAttendanceWindow(sb);
+    setSavedWindow(winCfg);
+    setOpenTimeInput(winCfg.openTime);
+    setCloseTimeInput(winCfg.closeTime);
     setLoading(false);
     setChartBatchKey((k) => k + 1);
   }, [date, previewFacilityId]);
@@ -553,6 +705,77 @@ export function AdminDashboard({
     await fetchDay();
     setBulkFacilityId(data.id as string);
     onToast("success", `Station "${name}" added for GPS verification.`);
+  };
+
+  const handleDeleteStation = async () => {
+    if (!deletingStation || deleteStationBusy) return;
+    const target = deletingStation;
+
+    if (previewMode || !sb) {
+      const remaining = facilities.filter((f) => f.id !== target.id);
+      setFacilities(remaining);
+      setInterns((prev) =>
+        prev.map((item) =>
+          item.facility_id === target.id ? { ...item, facility_id: null } : item
+        )
+      );
+      setBulkFacilityId((prev) =>
+        prev === target.id ? (remaining[0]?.id ?? "") : prev
+      );
+      if (previewFacilityId === target.id) {
+        onPreviewFacilityChange?.(remaining[0]?.id ?? "");
+      }
+      setDeletingStation(null);
+      onToast("success", `Deleted station "${target.name}".`);
+      return;
+    }
+
+    setDeleteStationBusy(true);
+    setStationError(null);
+
+    const { error: rpcErr } = await sb.rpc("admin_delete_station", {
+      p_facility_id: target.id,
+    });
+
+    if (rpcErr) {
+      // Unassign interns first, then attempt hard delete or safe deactivation
+      await sb
+        .from("profiles")
+        .update({ facility_id: null })
+        .eq("facility_id", target.id);
+
+      const { error: delErr } = await sb
+        .from("facilities")
+        .delete()
+        .eq("id", target.id);
+
+      if (delErr) {
+        const { error: deactivateErr } = await sb
+          .from("facilities")
+          .update({ status: "inactive" })
+          .eq("id", target.id);
+
+        if (deactivateErr) {
+          setDeleteStationBusy(false);
+          const msg =
+            deactivateErr.message ||
+            delErr.message ||
+            rpcErr.message ||
+            "Run the Setup SQL in Supabase SQL Editor to enable deleting stations.";
+          setStationError(msg);
+          onToast("error", `Unable to delete station: ${msg}`);
+          return;
+        }
+      }
+    }
+
+    setDeleteStationBusy(false);
+    setDeletingStation(null);
+    if (onRefreshProfile) {
+      await onRefreshProfile();
+    }
+    await fetchDay();
+    onToast("success", `Removed station "${target.name}".`);
   };
 
   const handleAssignAllInterns = async () => {
@@ -787,16 +1010,119 @@ export function AdminDashboard({
     onToast("success", `Attendance report exported for ${date}.`);
   };
 
+  const handleSaveAttendanceWindow = async (
+    nextOpen = openTimeInput,
+    nextClose = closeTimeInput
+  ) => {
+    if (windowBusy) return;
+    if (!isValidHhmm(nextOpen) || !isValidHhmm(nextClose)) {
+      onToast("error", "Enter valid 24-hour times (HH:MM).");
+      return;
+    }
+    if (nextClose <= nextOpen) {
+      onToast("error", "Closing time must be later than opening time.");
+      return;
+    }
+
+    if (previewMode || !sb) {
+      const updated = {
+        openTime: nextOpen,
+        closeTime: nextClose,
+        updatedAt: new Date().toISOString(),
+      };
+      saveCachedAttendanceWindow(updated);
+      setSavedWindow(updated);
+      setOpenTimeInput(nextOpen);
+      setCloseTimeInput(nextClose);
+      onToast(
+        "success",
+        `Daily attendance window updated to ${formatWindowRange(updated)}.`
+      );
+      return;
+    }
+
+    setWindowBusy(true);
+    const { data: rpcData, error: rpcErr } = await sb.rpc(
+      "admin_update_attendance_window",
+      {
+        p_open_time: nextOpen,
+        p_close_time: nextClose,
+      }
+    );
+
+    if (rpcErr) {
+      const { error: upsertErr } = await sb
+        .from("attendance_settings")
+        .upsert(
+          {
+            id: "default",
+            open_time: nextOpen,
+            close_time: nextClose,
+            updated_by: adminProfileId,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" }
+        );
+      if (upsertErr) {
+        setWindowBusy(false);
+        const msg =
+          upsertErr.message ||
+          rpcErr.message ||
+          "Run the Setup SQL in Supabase SQL Editor to enable Attendance Time settings.";
+        setStationError(msg);
+        onToast("error", `Could not update attendance time: ${msg}`);
+        return;
+      }
+    }
+
+    const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+    const confirmed = {
+      openTime: (row as { open_time?: string } | null)?.open_time ?? nextOpen,
+      closeTime: (row as { close_time?: string } | null)?.close_time ?? nextClose,
+      updatedAt:
+        (row as { updated_at?: string } | null)?.updated_at ??
+        new Date().toISOString(),
+    };
+    saveCachedAttendanceWindow(confirmed);
+    setSavedWindow(confirmed);
+    setOpenTimeInput(confirmed.openTime);
+    setCloseTimeInput(confirmed.closeTime);
+    setWindowBusy(false);
+    onToast(
+      "success",
+      `Daily attendance window updated to ${formatWindowRange(confirmed)}.`
+    );
+  };
+
   const handleSaveCorrection = async () => {
     if (!editingRow || editBusy) return;
     if (!editReason.trim()) {
       onToast("error", "Provide an audit reason for this correction.");
       return;
     }
+    if (!isValidHhmm(editTime)) {
+      onToast("error", "Enter a valid recorded time (HH:MM).");
+      return;
+    }
+
+    const nextRecordedAt = `${editingRow.attendance_date}T${editTime}:00.000Z`;
 
     if (previewMode || !sb || !editingRow.id) {
+      setRows((prev) =>
+        prev.map((row) =>
+          row === editingRow
+            ? {
+                ...row,
+                attendance_status: editStatus,
+                recorded_at: nextRecordedAt,
+                administrative_notes: editReason.trim(),
+              }
+            : row
+        )
+      );
       setEditingRow(null);
-      onToast("info", "Corrections require an active Supabase connection.");
+      setEditReason("");
+      onToast("success", "Attendance status & time updated.");
       return;
     }
 
@@ -805,6 +1131,7 @@ export function AdminDashboard({
       .from("attendance_records")
       .update({
         attendance_status: editStatus,
+        recorded_at: nextRecordedAt,
         administrative_notes: editReason.trim(),
       })
       .eq("id", editingRow.id);
@@ -813,16 +1140,22 @@ export function AdminDashboard({
       await sb.from("attendance_audit_logs").insert({
         attendance_record_id: editingRow.id,
         administrator_id: adminProfileId,
-        action: "status_correction",
-        previous_value: { attendance_status: editingRow.attendance_status },
-        new_value: { attendance_status: editStatus },
+        action: "status_time_correction",
+        previous_value: {
+          attendance_status: editingRow.attendance_status,
+          recorded_at: editingRow.recorded_at,
+        },
+        new_value: {
+          attendance_status: editStatus,
+          recorded_at: nextRecordedAt,
+        },
         reason: editReason.trim(),
       });
     }
 
     setEditBusy(false);
     if (error) {
-      onToast("error", "Unable to update attendance record.");
+      onToast("error", `Unable to update attendance record: ${error.message}`);
       return;
     }
 
@@ -830,6 +1163,100 @@ export function AdminDashboard({
     setEditReason("");
     await fetchDay();
     onToast("success", "Attendance correction saved.");
+  };
+
+  const handleSaveManualEntry = async () => {
+    if (manualBusy) return;
+    if (!manualInternId) {
+      onToast("error", "Select an intern.");
+      return;
+    }
+    if (!isValidHhmm(manualTime)) {
+      onToast("error", "Enter a valid attendance time (HH:MM).");
+      return;
+    }
+    if (!manualReason.trim()) {
+      onToast("error", "Provide an audit reason for setting attendance time.");
+      return;
+    }
+
+    const internObj = interns.find((i) => i.id === manualInternId);
+    const nextRecordedAt = `${date}T${manualTime}:00.000Z`;
+
+    if (previewMode || !sb) {
+      setRows((prev) => {
+        const nextRow: AttendanceRecord = {
+          id: `preview-${manualInternId}-${date}`,
+          attendance_date: date,
+          attendance_status: manualStatus,
+          recorded_at: nextRecordedAt,
+          gps_verified: false,
+          administrative_notes: manualReason.trim(),
+          profiles: {
+            intern_id: internObj?.intern_id ?? "ECG-PREVIEW",
+            full_name: internObj?.full_name ?? "Intern",
+          },
+        };
+        const exists = prev.some(
+          (r) =>
+            r.profiles?.intern_id === nextRow.profiles?.intern_id &&
+            r.attendance_date === date
+        );
+        return exists
+          ? prev.map((r) =>
+              r.profiles?.intern_id === nextRow.profiles?.intern_id &&
+              r.attendance_date === date
+                ? nextRow
+                : r
+            )
+          : [nextRow, ...prev];
+      });
+      setManualOpen(false);
+      onToast("success", `Attendance time saved for ${date}.`);
+      return;
+    }
+
+    setManualBusy(true);
+    const { data: savedRow, error } = await sb
+      .from("attendance_records")
+      .upsert(
+        {
+          intern_id: manualInternId,
+          facility_id: internObj?.facility_id ?? bulkFacilityId ?? null,
+          attendance_date: date,
+          attendance_status: manualStatus,
+          recorded_at: nextRecordedAt,
+          gps_verified: false,
+          administrative_notes: manualReason.trim(),
+        },
+        { onConflict: "intern_id,attendance_date" }
+      )
+      .select("id")
+      .maybeSingle();
+
+    if (!error && savedRow?.id) {
+      await sb.from("attendance_audit_logs").insert({
+        attendance_record_id: savedRow.id,
+        administrator_id: adminProfileId,
+        action: "admin_time_entry",
+        previous_value: null,
+        new_value: {
+          attendance_status: manualStatus,
+          recorded_at: nextRecordedAt,
+        },
+        reason: manualReason.trim(),
+      });
+    }
+
+    setManualBusy(false);
+    if (error) {
+      onToast("error", `Unable to save attendance time: ${error.message}`);
+      return;
+    }
+
+    setManualOpen(false);
+    await fetchDay();
+    onToast("success", "Intern attendance status & time updated.");
   };
 
   const handleAddHoliday = async () => {
@@ -998,6 +1425,85 @@ export function AdminDashboard({
             </div>
           </div>
 
+          {/* Admin Daily Attendance Check-In Time Window Control */}
+          <section
+            className="card"
+            style={{ marginBottom: 0 }}
+            aria-label="Attendance time window schedule"
+          >
+            <div className="building-verifier-head" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 style={{ marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>
+                  <ClockIcon />
+                  <span>Attendance Check-In Time Control</span>
+                </h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Set the daily opening and closing check-in window (Accra GMT) for interns
+                </p>
+              </div>
+              <div className="admin-station-meta-actions">
+                <span className="building-radius-meta mono">
+                  Active: {formatWindowRange(savedWindow)}
+                </span>
+                {(savedWindow.openTime !== DEFAULT_ATTENDANCE_WINDOW.openTime ||
+                  savedWindow.closeTime !== DEFAULT_ATTENDANCE_WINDOW.closeTime) && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-compact"
+                    disabled={windowBusy}
+                    onClick={() =>
+                      void handleSaveAttendanceWindow(
+                        DEFAULT_ATTENDANCE_WINDOW.openTime,
+                        DEFAULT_ATTENDANCE_WINDOW.closeTime
+                      )
+                    }
+                  >
+                    Reset 04:00–08:05
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="admin-time-bar">
+              <div className="admin-time-fields">
+                <div className="field-group" style={{ marginBottom: 0 }}>
+                  <label className="field-label" htmlFor="admin-win-open">
+                    Opens At (GMT)
+                  </label>
+                  <input
+                    id="admin-win-open"
+                    type="time"
+                    className="input-control mono"
+                    value={openTimeInput}
+                    onChange={(e) => setOpenTimeInput(e.target.value)}
+                  />
+                </div>
+                <div className="field-group" style={{ marginBottom: 0 }}>
+                  <label className="field-label" htmlFor="admin-win-close">
+                    Closes At (GMT)
+                  </label>
+                  <input
+                    id="admin-win-close"
+                    type="time"
+                    className="input-control mono"
+                    value={closeTimeInput}
+                    onChange={(e) => setCloseTimeInput(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn"
+                disabled={windowBusy}
+                onClick={() => void handleSaveAttendanceWindow()}
+              >
+                {windowBusy && <span className="spinner" aria-hidden="true" />}
+                <span>{windowBusy ? "Saving..." : "Update Attendance Time"}</span>
+              </button>
+            </div>
+          </section>
+
           {/* Admin Verification Building Selection Panel */}
           <section
             className="card"
@@ -1095,6 +1601,61 @@ export function AdminDashboard({
                 </span>
               </button>
             </div>
+
+            {facilities.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                <div className="toolbar" style={{ marginBottom: 10 }}>
+                  <span className="field-label" style={{ margin: 0 }}>
+                    Saved Verification Locations
+                  </span>
+                  <span className="muted mono">
+                    {facilities.length}{" "}
+                    {facilities.length === 1 ? "location" : "locations"}
+                  </span>
+                </div>
+                <div className="admin-station-list">
+                  {facilities.map((fac) => {
+                    const isSelected = fac.id === bulkFacilityId;
+                    return (
+                      <div
+                        key={fac.id}
+                        className={`admin-station-card ${isSelected ? "is-selected" : ""}`}
+                      >
+                        <div className="admin-station-card-copy">
+                          <div className="admin-station-card-top">
+                            <strong>{fac.name}</strong>
+                            <span className="building-radius-meta mono">
+                              {fac.geofence_radius}m
+                            </span>
+                          </div>
+                          <p className="muted">
+                            {fac.address || "Verified ECG attendance perimeter"}
+                          </p>
+                        </div>
+                        <div className="admin-station-card-actions">
+                          <button
+                            type="button"
+                            className={`btn btn-compact ${isSelected ? "btn-secondary" : "btn-ghost"}`}
+                            onClick={() => setBulkFacilityId(fac.id)}
+                          >
+                            {isSelected ? "Selected" : "Select"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-compact"
+                            aria-label={`Delete ${fac.name}`}
+                            onClick={() => setDeletingStation(fac)}
+                          >
+                            <TrashIcon />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div style={{ marginTop: 18 }}>
               <div className="toolbar" style={{ marginBottom: 10 }}>
@@ -1261,18 +1822,34 @@ export function AdminDashboard({
           >
             <div className="toolbar">
               <h2 style={{ margin: 0 }}>Intern Records</h2>
-              <div className="admin-search-wrap">
-                <label className="sr-only" htmlFor="admin-search">
-                  Search name or intern ID
-                </label>
-                <input
-                  id="admin-search"
-                  type="search"
-                  className="input-control"
-                  placeholder="Search name or intern ID"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+              <div className="toolbar-group">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  disabled={interns.length === 0}
+                  onClick={() => {
+                    setManualInternId(interns[0]?.id ?? "");
+                    setManualStatus("present");
+                    setManualTime(savedWindow.openTime || "07:30");
+                    setManualReason("Admin attendance entry");
+                    setManualOpen(true);
+                  }}
+                >
+                  Set Intern Time
+                </button>
+                <div className="admin-search-wrap">
+                  <label className="sr-only" htmlFor="admin-search">
+                    Search name or intern ID
+                  </label>
+                  <input
+                    id="admin-search"
+                    type="search"
+                    className="input-control"
+                    placeholder="Search name or intern ID"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
 
@@ -1314,6 +1891,11 @@ export function AdminDashboard({
                               onClick={() => {
                                 setEditingRow(r);
                                 setEditStatus(r.attendance_status);
+                                setEditTime(
+                                  r.recorded_at
+                                    ? new Date(r.recorded_at).toISOString().slice(11, 16)
+                                    : "07:30"
+                                );
                                 setEditReason(r.administrative_notes ?? "");
                               }}
                             >
@@ -1359,6 +1941,11 @@ export function AdminDashboard({
                           onClick={() => {
                             setEditingRow(r);
                             setEditStatus(r.attendance_status);
+                            setEditTime(
+                              r.recorded_at
+                                ? new Date(r.recorded_at).toISOString().slice(11, 16)
+                                : "07:30"
+                            );
                             setEditReason(r.administrative_notes ?? "");
                           }}
                         >
@@ -1396,22 +1983,36 @@ export function AdminDashboard({
               <strong>{editingRow.profiles?.full_name ?? "Intern"}</strong> on{" "}
               <span className="mono">{editingRow.attendance_date}</span>.
             </p>
-            <div className="field-group">
-              <label className="field-label" htmlFor="edit-att-status">
-                Status
-              </label>
-              <select
-                id="edit-att-status"
-                className="select-control"
-                value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value)}
-              >
-                {["present", "late", "absent", "excused"].map((s) => (
-                  <option key={s} value={s}>
-                    {s.charAt(0).toUpperCase() + s.slice(1)}
-                  </option>
-                ))}
-              </select>
+            <div className="admin-coord-grid">
+              <div className="field-group">
+                <label className="field-label" htmlFor="edit-att-status">
+                  Status
+                </label>
+                <select
+                  id="edit-att-status"
+                  className="select-control"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value)}
+                >
+                  {["present", "late", "absent", "excused"].map((s) => (
+                    <option key={s} value={s}>
+                      {s.charAt(0).toUpperCase() + s.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field-group">
+                <label className="field-label" htmlFor="edit-att-time">
+                  Time (GMT)
+                </label>
+                <input
+                  id="edit-att-time"
+                  type="time"
+                  className="input-control mono"
+                  value={editTime}
+                  onChange={(e) => setEditTime(e.target.value)}
+                />
+              </div>
             </div>
             <div className="field-group">
               <label className="field-label" htmlFor="edit-att-reason">
@@ -1447,6 +2048,97 @@ export function AdminDashboard({
             </div>
           </>
         )}
+      </Modal>
+
+      <Modal
+        open={manualOpen}
+        title="Set Intern Attendance Time"
+        onClose={() => !manualBusy && setManualOpen(false)}
+      >
+        <p className="muted" style={{ marginBottom: 14 }}>
+          Record or update an intern&apos;s attendance status and check-in time for{" "}
+          <span className="mono">{date}</span>.
+        </p>
+        <div className="field-group">
+          <label className="field-label" htmlFor="manual-intern">
+            Intern
+          </label>
+          <select
+            id="manual-intern"
+            className="select-control"
+            value={manualInternId}
+            onChange={(e) => setManualInternId(e.target.value)}
+          >
+            {interns.map((intern) => (
+              <option key={intern.id} value={intern.id}>
+                {intern.full_name ?? intern.email} ({intern.intern_id ?? "Pending"})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="admin-coord-grid">
+          <div className="field-group">
+            <label className="field-label" htmlFor="manual-status">
+              Status
+            </label>
+            <select
+              id="manual-status"
+              className="select-control"
+              value={manualStatus}
+              onChange={(e) => setManualStatus(e.target.value)}
+            >
+              {["present", "late", "absent", "excused"].map((s) => (
+                <option key={s} value={s}>
+                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor="manual-time">
+              Time (GMT)
+            </label>
+            <input
+              id="manual-time"
+              type="time"
+              className="input-control mono"
+              value={manualTime}
+              onChange={(e) => setManualTime(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="field-group">
+          <label className="field-label" htmlFor="manual-reason">
+            Audit Reason
+          </label>
+          <input
+            id="manual-reason"
+            type="text"
+            className="input-control"
+            placeholder="Reason for time entry"
+            value={manualReason}
+            onChange={(e) => setManualReason(e.target.value)}
+          />
+        </div>
+        <div className="btn-row" style={{ marginTop: 20 }}>
+          <button
+            type="button"
+            className="btn"
+            disabled={manualBusy}
+            onClick={() => void handleSaveManualEntry()}
+          >
+            {manualBusy && <span className="spinner" aria-hidden="true" />}
+            <span>{manualBusy ? "Saving..." : "Save attendance time"}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={manualBusy}
+            onClick={() => setManualOpen(false)}
+          >
+            Cancel
+          </button>
+        </div>
       </Modal>
 
       <Modal
@@ -1608,6 +2300,46 @@ export function AdminDashboard({
             Cancel
           </button>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(deletingStation)}
+        title="Delete Verification Station"
+        onClose={() => !deleteStationBusy && setDeletingStation(null)}
+      >
+        {deletingStation && (
+          <>
+            <p className="muted" style={{ marginBottom: 18 }}>
+              Are you sure you want to delete{" "}
+              <strong>{deletingStation.name}</strong>? Any interns currently
+              assigned to this station will be unassigned until you pick a new
+              location.
+            </p>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={deleteStationBusy}
+                onClick={() => void handleDeleteStation()}
+              >
+                {deleteStationBusy && (
+                  <span className="spinner" aria-hidden="true" />
+                )}
+                <span>
+                  {deleteStationBusy ? "Deleting..." : "Delete location"}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={deleteStationBusy}
+                onClick={() => setDeletingStation(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </>
+        )}
       </Modal>
     </div>
   );

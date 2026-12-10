@@ -50,9 +50,9 @@
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* Elevation & Radius */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-lg: 24px;
   --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06);
   --shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.08);
   --shadow-btn-hover: none;
@@ -334,6 +334,7 @@ select {
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-hairline);
+  border-radius: 0 0 24px 24px;
 }
 
 .topbar-inner {
@@ -837,7 +838,7 @@ select {
   gap: 8px;
   min-height: 42px;
   padding: 0 18px;
-  border-radius: 7px;
+  border-radius: 14px;
   border: 1px solid var(--ecg-blue);
   background: var(--ecg-blue);
   color: #FFFFFF;
@@ -1036,7 +1037,7 @@ select {
   padding: 4px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 16px;
 }
 
 .segmented-bar::-webkit-scrollbar {
@@ -1047,7 +1048,7 @@ select {
   min-height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 12px;
   background: transparent;
   color: var(--text-muted);
   font-size: 13px;
@@ -1287,7 +1288,7 @@ select {
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
-  border-radius: var(--radius-sm);
+  border-radius: 16px;
   border: 1px solid transparent;
   font-size: 13.5px;
   line-height: 1.45;
@@ -1332,7 +1333,7 @@ select {
   justify-content: space-between;
   gap: 14px;
   padding: 14px 16px;
-  border-radius: var(--radius-sm);
+  border-radius: 16px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   margin-bottom: 18px;
@@ -1350,7 +1351,7 @@ select {
 /* GPS Verification Stepper */
 .gps-panel {
   padding: 16px;
-  border-radius: var(--radius-sm);
+  border-radius: 16px;
   border: 1px solid var(--border-hairline);
   background: #F8FAF8;
   margin-top: 12px;
@@ -1476,7 +1477,7 @@ select {
 .table-scroll {
   overflow-x: auto;
   border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
+  border-radius: 18px;
   background: var(--bg-surface);
 }
 
@@ -2094,7 +2095,7 @@ tbody tr:hover {
   padding: 18px 18px;
   background: #FAFBFB;
   border: 1px solid #E2E8F0;
-  border-radius: 10px;
+  border-radius: 20px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   transition: border-color 150ms ease;
 }
@@ -2109,7 +2110,7 @@ tbody tr:hover {
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 8px;
+  border-radius: 12px;
   background: rgba(22, 60, 116, 0.09);
   color: #163C74;
   flex-shrink: 0;
@@ -2300,7 +2301,7 @@ tbody tr:hover {
 .portal-form-card {
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
-  border-radius: 12px;
+  border-radius: 22px;
   padding: 28px 26px;
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
 }
@@ -2536,7 +2537,7 @@ tbody tr:hover {
 .home-attendance-card {
   margin-bottom: 0;
   padding: 24px;
-  border-radius: 16px;
+  border-radius: 22px;
 }
 
 .home-card-head {
@@ -2657,7 +2658,7 @@ tbody tr:hover {
 .home-absence-btn {
   width: 100%;
   min-height: 46px;
-  border-radius: 11px;
+  border-radius: 14px;
   font-weight: 600;
   font-size: 15.5px;
 }
@@ -2670,7 +2671,7 @@ tbody tr:hover {
 
 .home-stat-card {
   padding: 16px 14px;
-  border-radius: 14px;
+  border-radius: 18px;
 }
 
 .home-stat-num {
@@ -2698,7 +2699,7 @@ tbody tr:hover {
   padding: 13px 16px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 18px;
   text-decoration: none;
   color: var(--text-primary);
   transition: background-color 140ms ease, border-color 140ms ease;
@@ -2731,7 +2732,7 @@ tbody tr:hover {
 .home-exempt-tag {
   flex-shrink: 0;
   padding: 3px 9px;
-  border-radius: 6px;
+  border-radius: 10px;
   background: var(--ok-bg);
   color: var(--ok-text);
   font-size: 12.5px;
@@ -2741,7 +2742,7 @@ tbody tr:hover {
 .home-recent-card {
   margin-bottom: 0;
   padding: 20px 22px;
-  border-radius: 10px;
+  border-radius: 20px;
 }
 
 .home-recent-head {
@@ -3007,8 +3008,8 @@ tbody tr:hover {
 .building-radius-meta {
   font-size: 12px;
   font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 6px;
+  padding: 4px 11px;
+  border-radius: 10px;
   background: var(--info-bg);
   color: var(--info-text);
 }
@@ -3023,7 +3024,7 @@ tbody tr:hover {
 .formal-sub-banner {
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 22px;
   padding: 18px;
   box-shadow: var(--shadow-card);
   display: flex;
@@ -3055,7 +3056,7 @@ tbody tr:hover {
 .formal-banner-thumb {
   width: 100%;
   height: 84px;
-  border-radius: 10px;
+  border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--border-hairline);
   flex-shrink: 0;
@@ -3096,7 +3097,7 @@ tbody tr:hover {
 
 .formal-mini-metric {
   padding: 9px 13px;
-  border-radius: 10px;
+  border-radius: 16px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   display: flex;
@@ -3154,9 +3155,9 @@ tbody tr:hover {
 }
 
 .mobile-record-card {
-  padding: 13px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 18px;
   background: var(--bg-subtle);
   display: flex;
   flex-direction: column;
@@ -3217,7 +3218,7 @@ tbody tr:hover {
 .holiday-date-box {
   width: 44px;
   height: 46px;
-  border-radius: 9px;
+  border-radius: 14px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   display: flex;
@@ -3255,8 +3256,8 @@ tbody tr:hover {
 
 .formal-status-tag {
   flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 6px;
+  padding: 3px 10px;
+  border-radius: 10px;
   font-size: 12px;
   font-weight: 700;
 }
@@ -3289,7 +3290,7 @@ tbody tr:hover {
 
 .formal-detail-table {
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 18px;
   overflow: hidden;
 }
 
@@ -3323,7 +3324,7 @@ tbody tr:hover {
 .formal-notif-icon {
   width: 36px;
   height: 36px;
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--bg-subtle);
   color: var(--ecg-blue);
   display: inline-flex;
@@ -3403,14 +3404,28 @@ tbody tr:hover {
   line-height: 1.3;
 }
 
-.admin-building-bar {
+.admin-building-bar,
+.admin-time-bar {
   display: flex;
   flex-direction: column;
   gap: 14px;
   padding: 16px;
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
+}
+
+.admin-time-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  flex: 1;
+}
+
+@media (max-width: 520px) {
+  .admin-time-fields {
+    grid-template-columns: 1fr;
+  }
 }
 
 .admin-building-select-wrap {
@@ -3419,11 +3434,76 @@ tbody tr:hover {
 }
 
 @media (min-width: 720px) {
-  .admin-building-bar {
+  .admin-building-bar,
+  .admin-time-bar {
     flex-direction: row;
     align-items: flex-end;
     justify-content: space-between;
     gap: 18px;
+  }
+}
+
+.admin-station-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.admin-station-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.admin-station-card.is-selected {
+  border-color: var(--ecg-blue);
+  background: var(--info-bg);
+}
+
+:root.dark .admin-station-card.is-selected {
+  border-color: #60A5FA;
+  background: rgba(37, 99, 235, 0.14);
+}
+
+.admin-station-card-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-station-card-copy p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.admin-station-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-station-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .admin-station-card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .admin-station-card-actions {
+    flex-shrink: 0;
   }
 }
 
@@ -4478,18 +4558,43 @@ tbody tr:hover {
 .ecg-subpage-header {
   position: relative;
   z-index: 30;
-  background: #16366C;
+  background: linear-gradient(96deg, #0D295B 0%, #154086 52%, #1D4ED8 100%);
   color: #FFFFFF;
-  border-radius: 0 0 14px 14px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  border-radius: 0 0 28px 28px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
 }
 
 :root.dark .ecg-subpage-header {
-  background: #132C58;
+  background: linear-gradient(96deg, #091B3D 0%, #113067 52%, #19449B 100%);
 }
 
 .ecg-subpage-bg {
   display: none;
+}
+
+.ecg-subpage-wave-wrap {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ecg-subpage-wave-svg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 44px;
+  display: block;
+}
+
+@media (min-width: 768px) {
+  .ecg-subpage-wave-svg {
+    height: 54px;
+  }
 }
 
 .ecg-subpage-header-inner {
@@ -4497,12 +4602,12 @@ tbody tr:hover {
   z-index: 2;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 14px 16px 20px;
+  padding: 14px 16px 46px;
 }
 
 @media (min-width: 768px) {
   .ecg-subpage-header-inner {
-    padding: 16px 24px 24px;
+    padding: 16px 24px 56px;
   }
 }
 
@@ -4523,19 +4628,21 @@ tbody tr:hover {
 }
 
 .ecg-subpage-logo {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  padding: 2px;
   overflow: hidden;
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  background: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.14);
   flex-shrink: 0;
-  box-shadow: 0 2px 10px rgba(4, 14, 30, 0.35);
+  box-shadow: 0 2px 10px rgba(4, 14, 30, 0.32);
 }
 
 .ecg-subpage-logo img {
   width: 100%;
   height: 100%;
+  border-radius: 9px;
   object-fit: cover;
   display: block;
 }
@@ -4675,7 +4782,7 @@ tbody tr:hover {
   min-width: 220px;
   max-width: calc(100vw - 24px);
   padding: 8px;
-  border-radius: 14px;
+  border-radius: 20px;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-modal);
@@ -4712,7 +4819,7 @@ tbody tr:hover {
   min-height: 38px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   background: transparent;
   color: var(--text-primary);
   font-size: 13.5px;
@@ -5222,7 +5329,7 @@ tbody tr:hover {
   gap: 6px;
   min-height: 40px;
   padding: 0 15px;
-  border-radius: 8px;
+  border-radius: 14px;
   border: 1px solid var(--border-input);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -5270,7 +5377,7 @@ tbody tr:hover {
 
 .ecg-spotlight-card {
   position: relative;
-  border-radius: 10px;
+  border-radius: 24px;
   overflow: hidden;
   min-height: 220px;
   background: #0F2342;
@@ -5352,7 +5459,7 @@ tbody tr:hover {
   gap: 8px;
   min-height: 44px;
   padding: 0 20px;
-  border-radius: 8px;
+  border-radius: 16px;
   border: 1px solid #1E40AF;
   background: #1D4ED8;
   color: #FFFFFF;
@@ -5378,7 +5485,7 @@ tbody tr:hover {
   justify-content: center;
   min-height: 44px;
   padding: 0 18px;
-  border-radius: 8px;
+  border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.38);
   background: rgba(15, 23, 42, 0.72);
   color: #FFFFFF;
@@ -5405,7 +5512,7 @@ tbody tr:hover {
   justify-content: center;
   gap: 8px;
   padding: 11px 16px;
-  border-radius: 8px;
+  border-radius: 16px;
   background: #FFFFFF;
   color: #0F172A;
   font-size: 14px;
@@ -5414,7 +5521,7 @@ tbody tr:hover {
 
 .ecg-gps-toast {
   padding: 12px 14px;
-  border-radius: 8px;
+  border-radius: 16px;
   background: rgba(15, 23, 42, 0.9);
   border: 1px solid rgba(148, 163, 184, 0.35);
   color: #F8FAFC;
@@ -5519,7 +5626,7 @@ tbody tr:hover {
 .ecg-ivory-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  border-radius: 10px;
+  border-radius: 22px;
   padding: 18px;
   box-shadow: var(--shadow-card);
   transition: border-color 150ms ease, box-shadow 150ms ease;
@@ -5541,7 +5648,7 @@ tbody tr:hover {
 .ecg-ivory-date-box {
   width: 48px;
   height: 48px;
-  border-radius: 8px;
+  border-radius: 14px;
   background: var(--bg-subtle);
   border: 1px solid var(--border-hairline);
   color: var(--ecg-blue);
@@ -5921,7 +6028,7 @@ tbody tr:hover {
   isolation: isolate;
 }
 
-/* Top curved multi-color ECG ribbon (yellow -> green -> deep blue) */
+/* Top curved multi-color ECG ribbon (yellow -> red -> green) */
 .ecg-welcome-arc {
   position: absolute;
   top: -120px;
@@ -5933,7 +6040,7 @@ tbody tr:hover {
   border-bottom: 5px solid transparent;
   background:
     linear-gradient(#FFFFFF, #FFFFFF) padding-box,
-    linear-gradient(90deg, #16366C 0%, #FACC15 35%, #22C55E 68%, #1D4ED8 100%) border-box;
+    linear-gradient(90deg, #FACC15 0%, #DC2626 50%, #16A34A 100%) border-box;
   pointer-events: none;
   z-index: 2;
 }
@@ -5941,7 +6048,7 @@ tbody tr:hover {
 :root.dark .ecg-welcome-arc {
   background:
     linear-gradient(#09162D, #09162D) padding-box,
-    linear-gradient(90deg, #1D4ED8 0%, #FACC15 38%, #22C55E 70%, #2563EB 100%) border-box;
+    linear-gradient(90deg, #FACC15 0%, #DC2626 50%, #22C55E 100%) border-box;
 }
 
 /* Dark-mode architectural facility silhouette */
@@ -6274,7 +6381,7 @@ tbody tr:hover {
   width: 100%;
   min-height: 50px;
   padding: 0 18px;
-  border-radius: 10px;
+  border-radius: 16px;
   font-size: 15.5px;
   font-weight: 700;
   display: inline-flex;

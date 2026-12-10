@@ -18,6 +18,14 @@ import {
 } from "./Icons";
 import { AttendanceWelcomeScreen } from "./AttendanceWelcomeScreen";
 import { Modal, SkeletonCard, StatusBadge } from "./MotionPrimitives";
+import {
+  ATTENDANCE_WINDOW_EVENT,
+  type AttendanceWindowConfig,
+  fetchAttendanceWindow,
+  formatWindowRange,
+  hhmmToSeconds,
+  loadCachedAttendanceWindow,
+} from "../attendanceWindow";
 
 type GpsPhase =
   | "idle"
@@ -42,6 +50,13 @@ const PREVIEW_FACILITIES: Facility[] = [
     name: "UENR LT BLOCK",
     address: "University of Energy and Natural Resources, Sunyani",
     geofence_radius: 180,
+    status: "active",
+  },
+  {
+    id: "fac-uenr-campus",
+    name: "UENR Campus (Any Part)",
+    address: "Any part within UENR Sunyani main campus environment",
+    geofence_radius: 850,
     status: "active",
   },
 ];
@@ -78,7 +93,10 @@ const getHolidayBadgeParts = (iso: string) => {
   };
 };
 
-function getWindowState(now: Date): {
+function getWindowState(
+  now: Date,
+  cfg: AttendanceWindowConfig
+): {
   phase: "upcoming" | "open" | "closed";
   prefix: string;
   clock: string;
@@ -86,9 +104,9 @@ function getWindowState(now: Date): {
 } {
   const secsToday =
     now.getUTCHours() * 3600 + now.getUTCMinutes() * 60 + now.getUTCSeconds();
-  const openSec = 4 * 3600; // 04:00 GMT
-  const closeSec = 8 * 3600 + 5 * 60; // 08:05 GMT
-  const totalWindowSec = closeSec - openSec;
+  const openSec = hhmmToSeconds(cfg.openTime);
+  const closeSec = hhmmToSeconds(cfg.closeTime);
+  const totalWindowSec = Math.max(closeSec - openSec, 60);
 
   let phase: "upcoming" | "open" | "closed" = "closed";
   let diff = 0;
@@ -174,6 +192,9 @@ export function InternDashboard({
   const [absentReason, setAbsentReason] = useState("Sick leave");
   const [absentBusy, setAbsentBusy] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [attendanceWindow, setAttendanceWindow] = useState<AttendanceWindowConfig>(
+    () => loadCachedAttendanceWindow()
+  );
 
   const loadDashboardData = useCallback(async () => {
     if (!sb) {
@@ -245,11 +266,24 @@ export function InternDashboard({
 
   useEffect(() => {
     void loadDashboardData();
+    void fetchAttendanceWindow(sb).then((cfg) => setAttendanceWindow(cfg));
     if (!previewMode && !profile.facility_id && onRefreshProfile) {
       void onRefreshProfile();
     }
+    const onWindowUpdate = (ev: Event) => {
+      const custom = ev as CustomEvent<AttendanceWindowConfig>;
+      if (custom.detail?.openTime && custom.detail?.closeTime) {
+        setAttendanceWindow(custom.detail);
+      } else {
+        setAttendanceWindow(loadCachedAttendanceWindow());
+      }
+    };
+    window.addEventListener(ATTENDANCE_WINDOW_EVENT, onWindowUpdate);
     const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
+    return () => {
+      window.removeEventListener(ATTENDANCE_WINDOW_EVENT, onWindowUpdate);
+      clearInterval(timer);
+    };
   }, [loadDashboardData, onRefreshProfile, previewMode, profile.facility_id]);
 
   const selectedFacility = useMemo(
@@ -381,7 +415,8 @@ export function InternDashboard({
     onToast("success", "Absence recorded for today.");
   };
 
-  const windowState = getWindowState(now);
+  const windowState = getWindowState(now, attendanceWindow);
+  const windowLabel = formatWindowRange(attendanceWindow);
   const todayIso = now.toISOString().slice(0, 10);
   const currentStreak = useMemo(() => computeStreak(recentRows), [recentRows]);
   const visibleRecent = useMemo(() => recentRows.slice(0, 5), [recentRows]);
@@ -629,7 +664,7 @@ export function InternDashboard({
                 <>
                   <div className="ecg-spotlight-copy">
                     <h2 className="ecg-spotlight-title">
-                      Check-in Window · 04:00 – 08:05 GMT
+                      Check-in Window · {windowLabel}
                     </h2>
                     <p className="ecg-spotlight-meta mono tabular">
                       {today
@@ -717,7 +752,7 @@ export function InternDashboard({
                 <div className="ecg-ivory-card-copy">
                   <h2>How attendance check-in works</h2>
                   <p>
-                    Daily check-in guide and the 04:00–08:05 GMT window
+                    Daily check-in guide and the {windowLabel} window
                   </p>
                 </div>
               </button>
@@ -729,8 +764,8 @@ export function InternDashboard({
                     {selectedFacility?.name ?? "confirmed in Admin settings"}).
                   </li>
                   <li>
-                    Tap <strong>Mark Present (GPS)</strong> during the 04:00 –
-                    08:05 GMT window for one-time perimeter check.
+                    Tap <strong>Mark Present (GPS)</strong> during the {windowLabel}{" "}
+                    window for one-time perimeter check.
                   </li>
                   <li>
                     Review verified records, holiday exemptions, and alerts in

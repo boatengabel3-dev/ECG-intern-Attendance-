@@ -11,8 +11,12 @@ const json = (b: unknown, s = 200) =>
   });
 
 // Ghana = UTC+0 all year; server clock is the only authority.
-const OPEN = 4 * 60;
-const CLOSE = 8 * 60 + 5;
+const DEFAULT_OPEN_TIME = "04:00";
+const DEFAULT_CLOSE_TIME = "08:05";
+const parseMinutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
 const hav = (a: number, b: number, c: number, d: number) => {
   const r = Math.PI / 180;
   const R = 6371000;
@@ -59,6 +63,27 @@ Deno.serve(async (req) => {
     return json({ error: "Your account is not active." }, 403);
   }
 
+  const { data: winRow } = await db
+    .from("attendance_settings")
+    .select("open_time,close_time")
+    .eq("id", "default")
+    .maybeSingle();
+
+  const openTime =
+    typeof winRow?.open_time === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(winRow.open_time)
+      ? winRow.open_time
+      : DEFAULT_OPEN_TIME;
+  const closeTime =
+    typeof winRow?.close_time === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(winRow.close_time) &&
+    winRow.close_time > openTime
+      ? winRow.close_time
+      : DEFAULT_CLOSE_TIME;
+
+  const openMins = parseMinutes(openTime);
+  const closeMins = parseMinutes(closeTime);
+
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
@@ -68,9 +93,9 @@ Deno.serve(async (req) => {
   ) {
     return json({ error: "Your internship is not active today." }, 403);
   }
-  if (mins < OPEN || mins >= CLOSE) {
+  if (mins < openMins || mins >= closeMins) {
     return json(
-      { error: "Attendance is open from 04:00 to 08:05 GMT only." },
+      { error: `Attendance is open from ${openTime} to ${closeTime} GMT only.` },
       403
     );
   }

@@ -123,6 +123,26 @@ export function SubpageHeader({
     <>
       <header className="ecg-subpage-header" aria-label="ECG portal header">
         <div className="ecg-subpage-bg" aria-hidden="true" />
+        <div className="ecg-subpage-wave-wrap" aria-hidden="true">
+          <svg
+            className="ecg-subpage-wave-svg"
+            viewBox="0 0 1200 100"
+            preserveAspectRatio="none"
+          >
+            <path
+              d="M0,46 C180,86 330,86 520,42 C710,-2 885,14 1045,44 C1120,58 1168,42 1200,22 L1200,100 L0,100 Z"
+              fill="#FACC15"
+            />
+            <path
+              d="M0,60 C190,96 345,96 535,54 C725,12 900,28 1058,56 C1130,68 1172,54 1200,36 L1200,100 L0,100 Z"
+              fill="#DC2626"
+            />
+            <path
+              d="M0,74 C205,104 360,104 550,68 C740,32 915,44 1070,68 C1138,78 1174,66 1200,52 L1200,100 L0,100 Z"
+              fill="#16A34A"
+            />
+          </svg>
+        </div>
         <div className="ecg-subpage-header-inner">
           {/* Top Row: Crest + Title + Desktop Nav + 3-Bar Menu + Theme + Avatar */}
           <div className="ecg-subpage-top">
