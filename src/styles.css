@@ -4623,12 +4623,12 @@ tbody tr:hover {
   z-index: 2;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 14px 16px 56px;
+  padding: 14px 16px 66px;
 }
 
 @media (min-width: 768px) {
   .ecg-subpage-header-inner {
-    padding: 16px 24px 68px;
+    padding: 16px 24px 80px;
   }
 }
 
@@ -4909,7 +4909,10 @@ tbody tr:hover {
 }
 
 .ecg-subpage-status-row {
+  position: relative;
+  z-index: 3;
   margin-top: 8px;
+  margin-bottom: 4px;
 }
 
 .ecg-subpage-status-pill {
@@ -5875,9 +5878,13 @@ tbody tr:hover {
   .ecg-confetti-piece,
   .ecg-welcome-halo,
   .ecg-welcome-check-circle,
+  .ecg-absence-badge-circle,
+  .ecg-absence-rays,
   .ecg-welcome-kicker,
+  .ecg-absence-kicker,
   .ecg-welcome-title,
   .ecg-welcome-wish,
+  .ecg-absence-wish,
   .ecg-welcome-identity,
   .ecg-welcome-station,
   .ecg-welcome-actions {
@@ -5895,7 +5902,7 @@ tbody tr:hover {
    ========================================================================== */
 @media (max-width: 639px) {
   .ecg-subpage-header-inner {
-    padding: 12px 14px 16px;
+    padding: 12px 14px 66px;
   }
   .ecg-subpage-divider {
     margin: 10px 0 12px;
@@ -6499,5 +6506,170 @@ tbody tr:hover {
   .ecg-welcome-station {
     margin-bottom: 22px;
   }
+  .ecg-absence-badge-circle {
+    width: 70px;
+    height: 70px;
+  }
+  .ecg-absence-cal-svg {
+    width: 34px;
+    height: 34px;
+  }
+  .ecg-absence-wish {
+    font-size: 18px;
+    margin-bottom: 18px;
+  }
 }
+
+/* ==========================================================================
+   15. ABSENCE CONFIRMATION SCREEN (WARM AMBER LIGHT & DARK THEMES)
+   ========================================================================== */
+.ecg-absence-rays {
+  position: absolute;
+  inset: -44px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from -8deg,
+    rgba(251, 191, 36, 0.16) 0deg 10deg,
+    transparent 10deg 26deg
+  );
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 24%, transparent 72%);
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.9) 24%, transparent 72%);
+  pointer-events: none;
+}
+
+:root.dark .ecg-absence-rays {
+  background: repeating-conic-gradient(
+    from -8deg,
+    rgba(251, 191, 36, 0.2) 0deg 10deg,
+    transparent 10deg 26deg
+  );
+}
+
+.ecg-welcome-halo-outer.is-absence {
+  background: radial-gradient(
+    circle,
+    rgba(245, 158, 11, 0.28) 0%,
+    rgba(251, 146, 60, 0.1) 58%,
+    rgba(245, 158, 11, 0) 76%
+  );
+}
+
+.ecg-welcome-halo-inner.is-absence {
+  background: radial-gradient(
+    circle,
+    rgba(251, 146, 60, 0.36) 0%,
+    rgba(245, 158, 11, 0.16) 68%,
+    rgba(245, 158, 11, 0) 100%
+  );
+}
+
+:root.dark .ecg-welcome-halo-outer.is-absence {
+  background: radial-gradient(
+    circle,
+    rgba(251, 191, 36, 0.26) 0%,
+    rgba(249, 115, 22, 0.14) 56%,
+    rgba(245, 158, 11, 0) 76%
+  );
+}
+
+:root.dark .ecg-welcome-halo-inner.is-absence {
+  background: radial-gradient(
+    circle,
+    rgba(251, 146, 60, 0.38) 0%,
+    rgba(250, 204, 21, 0.22) 66%,
+    rgba(245, 158, 11, 0) 100%
+  );
+}
+
+.ecg-absence-badge-circle {
+  position: relative;
+  z-index: 2;
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #FB923C 0%, #F59E0B 52%, #EA580C 100%);
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 10px 24px rgba(234, 88, 12, 0.3),
+    0 0 0 6px rgba(245, 158, 11, 0.18);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: ecgWelcomePop 420ms var(--ease-spring) both;
+}
+
+:root.dark .ecg-absence-badge-circle {
+  border-color: rgba(254, 240, 138, 0.78);
+  box-shadow:
+    0 10px 28px rgba(234, 88, 12, 0.42),
+    0 0 22px rgba(251, 191, 36, 0.28);
+}
+
+.ecg-absence-cal-svg {
+  width: 38px;
+  height: 38px;
+  display: block;
+}
+
+.ecg-absence-kicker {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #D97706;
+  letter-spacing: -0.01em;
+  animation: ecgWelcomeSlideUp 320ms var(--ease-out) 120ms both;
+}
+
+:root.dark .ecg-absence-kicker {
+  color: #FBBF24;
+}
+
+.ecg-absence-wish {
+  margin: 0 0 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #D97706;
+  animation: ecgWelcomeSlideUp 340ms var(--ease-out) 240ms both;
+}
+
+.ecg-absence-wish svg {
+  width: 18px;
+  height: 18px;
+  color: #F59E0B;
+  flex-shrink: 0;
+}
+
+:root.dark .ecg-absence-wish {
+  color: #FACC15;
+}
+
+:root.dark .ecg-absence-wish svg {
+  color: #FDE047;
+}
+
+.ecg-offduty-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+:root.dark .ecg-offduty-badge {
+  background: rgba(180, 83, 9, 0.36);
+  color: #FDE68A;
+  border-color: rgba(251, 191, 36, 0.42);
+}
+
 

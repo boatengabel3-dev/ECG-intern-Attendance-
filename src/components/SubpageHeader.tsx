@@ -100,7 +100,7 @@ export function SubpageHeader({
       ? profile.intern_id
         ? `IT Intern · ${profile.intern_id}`
         : "ECG Intern"
-      : "Station Coordinator";
+      : "Intern";
 
   const formattedDate = now.toLocaleDateString("en-GB", {
     timeZone: "Africa/Accra",
@@ -137,20 +137,20 @@ export function SubpageHeader({
               </linearGradient>
             </defs>
             <path
-              d="M0,0 L1200,0 L1200,27 C1020,59 820,-1 600,33 C380,67 160,69 0,35 Z"
+              d="M0,0 L1200,0 L1200,15 C980,9 780,55 580,59 C390,63 160,19 0,77 Z"
               fill="url(#ecgSubpageBlueGrad)"
             />
             <path
-              d="M0,34 C160,68 380,66 600,32 C820,-2 1020,58 1200,26 L1200,62 C1020,94 820,34 600,68 C380,102 160,104 0,70 Z"
+              d="M0,76 C160,18 390,62 580,58 C780,54 980,8 1200,14 L1200,56 C980,44 780,81 580,79 C390,77 160,27 0,76 Z"
+              fill="#E11D24"
+            />
+            <path
+              d="M0,76 C160,21 390,67 580,65 C780,63 980,20 1200,28 L1200,56 C980,44 780,81 580,79 C390,77 160,27 0,76 Z"
               fill="#FACC15"
             />
             <path
-              d="M0,46 C160,80 380,78 600,44 C820,10 1020,70 1200,38 L1200,62 C1020,94 820,34 600,68 C380,102 160,104 0,70 Z"
-              fill="#DC2626"
-            />
-            <path
-              d="M0,58 C160,92 380,90 600,56 C820,22 1020,82 1200,50 L1200,62 C1020,94 820,34 600,68 C380,102 160,104 0,70 Z"
-              fill="#16A34A"
+              d="M0,76 C160,24 390,72 580,72 C780,72 980,32 1200,42 L1200,56 C980,44 780,81 580,79 C390,77 160,27 0,76 Z"
+              fill="#15803D"
             />
           </svg>
         </div>

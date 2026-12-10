@@ -15,6 +15,7 @@ import {
   MapPinIcon,
   ShieldCheckIcon,
 } from "./Icons";
+import { AbsenceWelcomeScreen } from "./AbsenceWelcomeScreen";
 import { AttendanceWelcomeScreen } from "./AttendanceWelcomeScreen";
 import { Modal, SkeletonCard, StatusBadge } from "./MotionPrimitives";
 import {
@@ -191,6 +192,7 @@ export function InternDashboard({
   const [absentReason, setAbsentReason] = useState("Sick leave");
   const [absentBusy, setAbsentBusy] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showAbsenceWelcome, setShowAbsenceWelcome] = useState(false);
   const [attendanceWindow, setAttendanceWindow] = useState<AttendanceWindowConfig>(
     () => loadCachedAttendanceWindow()
   );
@@ -405,43 +407,72 @@ export function InternDashboard({
       `Verifying coordinates within ${selectedFacility.geofence_radius}m of ${selectedFacility.name}...`
     );
 
-    const { data, error } = await sb.functions.invoke("submit-attendance", {
-      body: {
-        status: "present",
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        accuracy: pos.coords.accuracy,
-        timestamp: pos.timestamp,
-      },
+    const { error: rpcErr } = await sb.rpc("submit_attendance", {
+      p_status: "present",
+      p_latitude: pos.coords.latitude,
+      p_longitude: pos.coords.longitude,
+      p_accuracy: pos.coords.accuracy,
+      p_timestamp_ms: pos.timestamp,
+      p_reason: null,
     });
 
-    if (error) {
-      const ctx = (
-        error as {
-          context?: {
-            clone?: () => { text?: () => Promise<string> };
-            json?: () => Promise<{ error?: string }>;
-          };
+    let successMsg = "Attendance recorded.";
+    if (rpcErr) {
+      const rpcMsg = (rpcErr.message ?? "").toLowerCase();
+      const missingRpc =
+        rpcMsg.includes("could not find the function") ||
+        rpcMsg.includes("does not exist") ||
+        rpcErr.code === "PGRST202" ||
+        rpcErr.code === "42883";
+
+      if (!missingRpc) {
+        setGpsPhase("failed");
+        setGpsMessage(rpcErr.message || "Location verification failed.");
+        return;
+      }
+
+      const { data, error } = await sb.functions.invoke("submit-attendance", {
+        body: {
+          status: "present",
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          timestamp: pos.timestamp,
+        },
+      });
+
+      if (error) {
+        const errObj = error as {
+          name?: string;
           message?: string;
-        }
-      ).context;
-      const errBody = await ctx?.json?.().catch(() => null);
-      setGpsPhase("failed");
-      setGpsMessage(
-        errBody?.error ??
-          (error as { message?: string }).message ??
-          "Location verification failed. Please try again."
-      );
-      return;
+          context?: { json?: () => Promise<{ error?: string }> };
+        };
+        const errBody = await errObj.context?.json?.().catch(() => null);
+        const fnMsg = errBody?.error ?? errObj.message ?? "";
+        const lowerFnMsg = fnMsg.toLowerCase();
+        const isFetchErr =
+          (errObj.name ?? "").toLowerCase() === "functionsfetcherror" ||
+          lowerFnMsg.includes("failed to send a request") ||
+          lowerFnMsg.includes("edge function") ||
+          lowerFnMsg.includes("failed to fetch");
+
+        setGpsPhase("failed");
+        setGpsMessage(
+          isFetchErr
+            ? "Attendance verification SQL is not installed in Supabase yet. Have your Admin open Admin -> Copy Station SQL, run it in your Supabase SQL Editor, then retry."
+            : fnMsg || "Location verification failed. Please try again."
+        );
+        return;
+      }
+      successMsg =
+        (data as { message?: string })?.message ?? "Attendance recorded.";
     }
 
     setGpsPhase("verified");
     setGpsMessage("Building perimeter confirmed. Recording attendance...");
     await loadDashboardData();
     setGpsPhase("recorded");
-    setGpsMessage(
-      (data as { message?: string })?.message ?? "Attendance recorded."
-    );
+    setGpsMessage(successMsg);
     setShowWelcome(true);
     onToast("success", "Attendance recorded for today.");
   };
@@ -449,31 +480,88 @@ export function InternDashboard({
   const handleAbsentSubmit = async () => {
     if (absentBusy) return;
     if (previewMode || !sb) {
+      const recordedAt = new Date().toISOString();
+      const previewRow: AttendanceRecord = {
+        attendance_date: todayIso,
+        attendance_status: "absent",
+        recorded_at: recordedAt,
+        gps_verified: false,
+        absence_reason: absentReason,
+        administrative_notes: null,
+      };
+      setToday(previewRow);
+      setRecentRows((prev) => [
+        previewRow,
+        ...prev.filter((r) => r.attendance_date !== todayIso),
+      ]);
+      setMonthSummary((prev) => ({
+        ...prev,
+        absent: today?.attendance_status === "absent" ? prev.absent : prev.absent + 1,
+      }));
       setAbsentOpen(false);
-      onToast(
-        "info",
-        "Absence confirmation requires an active Supabase backend connection."
-      );
+      setShowAbsenceWelcome(true);
+      onToast("success", "Absence recorded for today.");
       return;
     }
 
     setAbsentBusy(true);
-    const { error } = await sb.functions.invoke("submit-attendance", {
-      body: { status: "absent", reason: absentReason },
+    const { error: rpcErr } = await sb.rpc("submit_attendance", {
+      p_status: "absent",
+      p_latitude: null,
+      p_longitude: null,
+      p_accuracy: null,
+      p_timestamp_ms: null,
+      p_reason: absentReason,
     });
-    setAbsentBusy(false);
 
-    if (error) {
-      const ctx = (
-        error as { context?: { json?: () => Promise<{ error?: string }> } }
-      ).context;
-      const errBody = await ctx?.json?.().catch(() => null);
-      onToast("error", errBody?.error ?? "Unable to record absence.");
-      return;
+    if (rpcErr) {
+      const rpcMsg = (rpcErr.message ?? "").toLowerCase();
+      const missingRpc =
+        rpcMsg.includes("could not find the function") ||
+        rpcMsg.includes("does not exist") ||
+        rpcErr.code === "PGRST202" ||
+        rpcErr.code === "42883";
+
+      if (!missingRpc) {
+        setAbsentBusy(false);
+        onToast("error", rpcErr.message || "Unable to record absence.");
+        return;
+      }
+
+      const { error } = await sb.functions.invoke("submit-attendance", {
+        body: { status: "absent", reason: absentReason },
+      });
+      setAbsentBusy(false);
+
+      if (error) {
+        const errObj = error as {
+          name?: string;
+          message?: string;
+          context?: { json?: () => Promise<{ error?: string }> };
+        };
+        const errBody = await errObj.context?.json?.().catch(() => null);
+        const fnMsg = errBody?.error ?? errObj.message ?? "";
+        const lowerFnMsg = fnMsg.toLowerCase();
+        const isFetchErr =
+          (errObj.name ?? "").toLowerCase() === "functionsfetcherror" ||
+          lowerFnMsg.includes("failed to send a request") ||
+          lowerFnMsg.includes("edge function") ||
+          lowerFnMsg.includes("failed to fetch");
+        onToast(
+          "error",
+          isFetchErr
+            ? "Attendance SQL setup is not installed in Supabase yet. Run the Admin Station SQL in your Supabase SQL Editor."
+            : fnMsg || "Unable to record absence."
+        );
+        return;
+      }
+    } else {
+      setAbsentBusy(false);
     }
 
     setAbsentOpen(false);
     await loadDashboardData();
+    setShowAbsenceWelcome(true);
     onToast("success", "Absence recorded for today.");
   };
 
@@ -964,6 +1052,18 @@ export function InternDashboard({
         onGoToDashboard={() => setShowWelcome(false)}
         onOpenLogbook={() => {
           setShowWelcome(false);
+          navigate("/history");
+        }}
+      />
+
+      <AbsenceWelcomeScreen
+        open={showAbsenceWelcome}
+        fullName={profile.full_name ?? "Intern"}
+        stationName={selectedFacility?.name ?? "ECG Station"}
+        recordedTimeText={fmtTimeAmPm(today?.recorded_at ?? new Date().toISOString())}
+        onGoToDashboard={() => setShowAbsenceWelcome(false)}
+        onViewHistory={() => {
+          setShowAbsenceWelcome(false);
           navigate("/history");
         }}
       />

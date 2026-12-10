@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -281,14 +281,35 @@ function SessionGate() {
 
   useEffect(() => {
     if (!sb) return;
-    sb.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setSessionReady(true);
-    });
+    let settled = false;
+    const guardTimer = setTimeout(() => {
+      if (!settled) {
+        setSessionReady(true);
+      }
+    }, 5000);
+
+    sb.auth
+      .getSession()
+      .then(({ data }) => {
+        settled = true;
+        clearTimeout(guardTimer);
+        setSession(data.session);
+        setSessionReady(true);
+      })
+      .catch(() => {
+        settled = true;
+        clearTimeout(guardTimer);
+        setSession(null);
+        setSessionReady(true);
+      });
+
     const { data } = sb.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      clearTimeout(guardTimer);
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   const fetchMyProfile = useCallback(
@@ -343,12 +364,19 @@ function SessionGate() {
     let cancelled = false;
     setProfileLoading(true);
 
-    void fetchMyProfile(session).then((next) => {
-      if (!cancelled) {
-        setProfile(next);
-        setProfileLoading(false);
-      }
-    });
+    void fetchMyProfile(session)
+      .then((next) => {
+        if (!cancelled) {
+          setProfile(next);
+          setProfileLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setProfile(null);
+          setProfileLoading(false);
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -455,11 +483,53 @@ function SessionGate() {
   );
 }
 
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled via fallback UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="main-viewport" style={{ paddingTop: 64, textAlign: "center" }}>
+          <div className="card" style={{ maxWidth: 460, margin: "0 auto" }}>
+            <h1 style={{ fontSize: "1.35rem", marginBottom: 8 }}>
+              Unable to render portal view
+            </h1>
+            <p className="muted" style={{ marginBottom: 18 }}>
+              A temporary browser state error occurred. Reload the page to restore your session.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => window.location.reload()}
+            >
+              Reload Portal
+            </button>
+          </div>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <SessionGate />
-      <OfflineIndicator />
-    </BrowserRouter>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <SessionGate />
+        <OfflineIndicator />
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }
