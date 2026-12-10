@@ -139,10 +139,12 @@ function computeStreak(records: AttendanceRecord[]): number {
 export function InternDashboard({
   profile,
   previewMode = false,
+  onRefreshProfile,
   onToast,
 }: {
   profile: Profile;
   previewMode?: boolean;
+  onRefreshProfile?: () => Promise<void>;
   onToast: (kind: "success" | "error" | "info", text: string) => void;
 }) {
   const navigate = useNavigate();
@@ -241,9 +243,12 @@ export function InternDashboard({
 
   useEffect(() => {
     void loadDashboardData();
+    if (!previewMode && !profile.facility_id && onRefreshProfile) {
+      void onRefreshProfile();
+    }
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
-  }, [loadDashboardData]);
+  }, [loadDashboardData, onRefreshProfile, previewMode, profile.facility_id]);
 
   const selectedFacility = useMemo(
     () => facilities.find((f) => f.id === profile.facility_id) ?? null,
@@ -356,6 +361,7 @@ export function InternDashboard({
   };
 
   const windowState = getWindowState(now);
+  const todayIso = now.toISOString().slice(0, 10);
   const currentStreak = useMemo(() => computeStreak(recentRows), [recentRows]);
   const visibleRecent = useMemo(() => recentRows.slice(0, 5), [recentRows]);
   const canSubmitToday = !today && (windowState.phase === "open" || previewMode);
@@ -465,7 +471,13 @@ export function InternDashboard({
                     <div className="ecg-spotlight-recorded" role="status">
                       <CheckAnimatedIcon />
                       <span>Attendance recorded today</span>
-                      <StatusBadge status={today.attendance_status} />
+                      <StatusBadge
+                        status={today.attendance_status}
+                        pulse={
+                          today.attendance_status === "present" ||
+                          today.attendance_status === "absent"
+                        }
+                      />
                       <span className="mono">
                         {fmtTimeAmPm(today.recorded_at)}
                       </span>
@@ -750,7 +762,14 @@ export function InternDashboard({
                       {fmtShortDate(row.attendance_date)}
                     </span>
                     <span className="home-recent-status">
-                      <StatusBadge status={row.attendance_status} />
+                      <StatusBadge
+                        status={row.attendance_status}
+                        pulse={
+                          row.attendance_date === todayIso &&
+                          (row.attendance_status === "present" ||
+                            row.attendance_status === "absent")
+                        }
+                      />
                     </span>
                     <span className="home-recent-meta mono">
                       {row.attendance_status === "excused" &&

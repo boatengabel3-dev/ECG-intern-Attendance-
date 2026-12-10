@@ -65,6 +65,7 @@ function AuthenticatedShell({
   theme,
   onToggleTheme,
   onFacilityChange,
+  onRefreshProfile,
   onSignOut,
 }: {
   profile: Profile;
@@ -73,6 +74,7 @@ function AuthenticatedShell({
   theme: ThemeMode;
   onToggleTheme: () => void;
   onFacilityChange: (facilityId: string) => void;
+  onRefreshProfile: () => Promise<void>;
   onSignOut: () => void;
 }) {
   const location = useLocation();
@@ -176,6 +178,7 @@ function AuthenticatedShell({
                   <InternDashboard
                     profile={profile}
                     previewMode={previewMode}
+                    onRefreshProfile={onRefreshProfile}
                     onToast={pushToast}
                   />
                 }
@@ -207,6 +210,7 @@ function AuthenticatedShell({
                       dbAdminSynced={dbAdminSynced}
                       previewFacilityId={profile.facility_id}
                       onPreviewFacilityChange={onFacilityChange}
+                      onRefreshProfile={onRefreshProfile}
                       onToast={pushToast}
                     />
                   ) : (
@@ -287,6 +291,50 @@ function SessionGate() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const fetchMyProfile = useCallback(
+    async (activeSession: Session): Promise<Profile | null> => {
+      if (!sb) return null;
+      const emailLower = activeSession.user.email?.trim().toLowerCase() ?? "";
+
+      const byUid = await sb
+        .from("profiles")
+        .select("id,full_name,intern_id,role,account_status,facility_id")
+        .eq("auth_user_id", activeSession.user.id)
+        .maybeSingle();
+
+      if (byUid.data) {
+        const row = byUid.data as Profile;
+        if (ADMIN_EMAILS.has(emailLower) && row.role === "intern") {
+          const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
+          return (ensured.data as Profile | null) ?? row;
+        }
+        return row;
+      }
+
+      const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
+      if (ensured.data) {
+        return ensured.data as Profile;
+      }
+
+      if (emailLower) {
+        const byEmail = await sb
+          .from("profiles")
+          .select("id,full_name,intern_id,role,account_status,facility_id")
+          .ilike("email", emailLower)
+          .maybeSingle();
+        return (byEmail.data as Profile | null) ?? null;
+      }
+      return null;
+    },
+    []
+  );
+
+  const refreshProfile = useCallback(async () => {
+    if (!session) return;
+    const next = await fetchMyProfile(session);
+    if (next) setProfile(next);
+  }, [fetchMyProfile, session]);
+
   useEffect(() => {
     if (!sb || !session) {
       setProfile(null);
@@ -295,61 +343,17 @@ function SessionGate() {
     let cancelled = false;
     setProfileLoading(true);
 
-    async function loadOrLinkProfile() {
-      if (!sb || !session) return;
-      const emailLower = session.user.email?.trim().toLowerCase() ?? "";
-
-      const byUid = await sb
-        .from("profiles")
-        .select("id,full_name,intern_id,role,account_status,facility_id")
-        .eq("auth_user_id", session.user.id)
-        .maybeSingle();
-
-      if (byUid.data) {
-        const row = byUid.data as Profile;
-        if (ADMIN_EMAILS.has(emailLower) && row.role === "intern") {
-          const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
-          if (!cancelled) {
-            setProfile((ensured.data as Profile | null) ?? row);
-            setProfileLoading(false);
-          }
-          return;
-        }
-        if (!cancelled) {
-          setProfile(row);
-          setProfileLoading(false);
-        }
-        return;
-      }
-
-      const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
-      if (ensured.data) {
-        if (!cancelled) {
-          setProfile(ensured.data as Profile);
-          setProfileLoading(false);
-        }
-        return;
-      }
-
-      const byEmail = emailLower
-        ? await sb
-            .from("profiles")
-            .select("id,full_name,intern_id,role,account_status,facility_id")
-            .ilike("email", emailLower)
-            .maybeSingle()
-        : { data: null };
-
+    void fetchMyProfile(session).then((next) => {
       if (!cancelled) {
-        setProfile((byEmail.data as Profile | null) ?? null);
+        setProfile(next);
         setProfileLoading(false);
       }
-    }
+    });
 
-    void loadOrLinkProfile();
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [fetchMyProfile, session]);
 
   if (!sessionReady || (session && profileLoading)) {
     return (
@@ -439,6 +443,7 @@ function SessionGate() {
           setPreviewFacilityId(facilityId);
         }
       }}
+      onRefreshProfile={refreshProfile}
       onSignOut={() => {
         if (session && sb) {
           void sb.auth.signOut();

@@ -39,11 +39,21 @@ export function AuraBackground({
   );
 }
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({
+  status,
+  pulse = false,
+}: {
+  status: string;
+  pulse?: boolean;
+}) {
   const normalized = status || "not_recorded";
   const label = normalized.replace(/_/g, " ");
+  const shouldPulse =
+    pulse && (normalized === "present" || normalized === "absent");
   return (
-    <span className={`status-badge ${normalized}`}>
+    <span
+      className={`status-badge ${normalized}${shouldPulse ? " is-verified-pulse" : ""}`}
+    >
       <StatusIcon status={normalized} />
       <span>{label}</span>
     </span>

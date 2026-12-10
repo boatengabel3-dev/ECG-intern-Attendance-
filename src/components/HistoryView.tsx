@@ -30,6 +30,7 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
   const [loading, setLoading] = useState(!previewMode);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
   const [filtering, setFiltering] = useState(false);
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
   useEffect(() => {
     if (!sb) {
@@ -199,7 +200,14 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
                         {fmtReadableDate(r.attendance_date)}
                       </td>
                       <td>
-                        <StatusBadge status={r.attendance_status} />
+                        <StatusBadge
+                          status={r.attendance_status}
+                          pulse={
+                            r.attendance_date === todayIso &&
+                            (r.attendance_status === "present" ||
+                              r.attendance_status === "absent")
+                          }
+                        />
                       </td>
                       <td className="mono">{fmtTime(r.recorded_at)}</td>
                       <td>{r.gps_verified ? "GPS Verified" : "Administrative"}</td>
@@ -224,7 +232,14 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
                     <span className="mobile-record-date">
                       {fmtReadableDate(r.attendance_date)}
                     </span>
-                    <StatusBadge status={r.attendance_status} />
+                    <StatusBadge
+                      status={r.attendance_status}
+                      pulse={
+                        r.attendance_date === todayIso &&
+                        (r.attendance_status === "present" ||
+                          r.attendance_status === "absent")
+                      }
+                    />
                   </div>
                   <div className="mobile-record-meta">
                     <span className="mono">{fmtTime(r.recorded_at)}</span>
