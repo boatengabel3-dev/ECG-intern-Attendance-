@@ -31,6 +31,11 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SignUpView } from "./components/SignUpView";
 import { SubpageHeader } from "./components/SubpageHeader";
 import { WelcomeView } from "./components/WelcomeView";
+import {
+  loadCachedProfile,
+  saveCachedProfile,
+  syncAttendanceQueue,
+} from "./offlineQueue";
 import { isSupabaseConfigured, sb } from "./supabase";
 import { useTheme, type ThemeMode } from "./theme";
 import type { Profile, ToastMessage } from "./types";
@@ -119,12 +124,35 @@ function AuthenticatedShell({
 
   useEffect(() => {
     if (!sb) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
     sb.from("notifications")
       .select("id", { count: "exact", head: true })
       .then((res) => {
         if (typeof res.count === "number") setAlertCount(res.count);
       });
   }, []);
+
+  useEffect(() => {
+    if (!sb || previewMode) return;
+    const runSync = async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      const result = await syncAttendanceQueue(sb);
+      if (result.synced > 0) {
+        pushToast(
+          "success",
+          `Synced ${result.synced} offline attendance ${result.synced === 1 ? "record" : "records"}.`
+        );
+      }
+    };
+    void runSync();
+    const onOnline = () => {
+      void runSync();
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+    };
+  }, [previewMode, pushToast]);
 
   const isAdmin = profile.role !== "intern";
   const isHomeRoute = location.pathname === "/";
@@ -315,37 +343,55 @@ function SessionGate() {
   const fetchMyProfile = useCallback(
     async (activeSession: Session): Promise<Profile | null> => {
       if (!sb) return null;
+      const uid = activeSession.user.id;
       const emailLower = activeSession.user.email?.trim().toLowerCase() ?? "";
 
-      const byUid = await sb
-        .from("profiles")
-        .select("id,full_name,intern_id,role,account_status,facility_id")
-        .eq("auth_user_id", activeSession.user.id)
-        .maybeSingle();
-
-      if (byUid.data) {
-        const row = byUid.data as Profile;
-        if (ADMIN_EMAILS.has(emailLower) && row.role === "intern") {
-          const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
-          return (ensured.data as Profile | null) ?? row;
-        }
-        return row;
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return loadCachedProfile(uid);
       }
 
-      const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
-      if (ensured.data) {
-        return ensured.data as Profile;
-      }
-
-      if (emailLower) {
-        const byEmail = await sb
+      try {
+        const byUid = await sb
           .from("profiles")
           .select("id,full_name,intern_id,role,account_status,facility_id")
-          .ilike("email", emailLower)
+          .eq("auth_user_id", uid)
           .maybeSingle();
-        return (byEmail.data as Profile | null) ?? null;
+
+        if (byUid.data) {
+          const row = byUid.data as Profile;
+          if (ADMIN_EMAILS.has(emailLower) && row.role === "intern") {
+            const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
+            const finalProf = (ensured.data as Profile | null) ?? row;
+            saveCachedProfile(uid, finalProf);
+            return finalProf;
+          }
+          saveCachedProfile(uid, row);
+          return row;
+        }
+
+        const ensured = await sb.rpc("ensure_my_profile").maybeSingle();
+        if (ensured.data) {
+          const prof = ensured.data as Profile;
+          saveCachedProfile(uid, prof);
+          return prof;
+        }
+
+        if (emailLower) {
+          const byEmail = await sb
+            .from("profiles")
+            .select("id,full_name,intern_id,role,account_status,facility_id")
+            .ilike("email", emailLower)
+            .maybeSingle();
+          if (byEmail.data) {
+            const prof = byEmail.data as Profile;
+            saveCachedProfile(uid, prof);
+            return prof;
+          }
+        }
+      } catch {
+        return loadCachedProfile(uid);
       }
-      return null;
+      return loadCachedProfile(uid);
     },
     []
   );

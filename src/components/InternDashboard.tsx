@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import internsPhotoUrl from "../assets/images/ecg_interns_facility_1796788398394.jpg";
-import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
+import stationPhotoUrl from "../assets/images/ecg_substation_field_1797026150868.jpg";
 import { sb } from "../supabase";
 import type { AttendanceRecord, Facility, Holiday, Profile } from "../types";
 import {
@@ -9,6 +9,7 @@ import {
   BuildingIcon,
   CalendarIcon,
   CheckAnimatedIcon,
+  CloudSyncIcon,
   CrosshairIcon,
   InfoCircleIcon,
   LocationBeaconIcon,
@@ -26,6 +27,19 @@ import {
   hhmmToSeconds,
   loadCachedAttendanceWindow,
 } from "../attendanceWindow";
+import {
+  OFFLINE_QUEUE_EVENT,
+  OFFLINE_SYNCED_EVENT,
+  enqueueAttendance,
+  getQueuedAttendanceForUser,
+  haversineMeters,
+  isLikelyNetworkError,
+  loadCachedDashboard,
+  loadCachedFacilities,
+  saveCachedDashboard,
+  saveCachedFacilities,
+  syncAttendanceQueue,
+} from "../offlineQueue";
 
 type GpsPhase =
   | "idle"
@@ -193,13 +207,46 @@ export function InternDashboard({
   const [absentBusy, setAbsentBusy] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const [showAbsenceWelcome, setShowAbsenceWelcome] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string>(profile.id);
+  const [queuedItems, setQueuedItems] = useState(() =>
+    getQueuedAttendanceForUser()
+  );
+  const [syncingQueue, setSyncingQueue] = useState(false);
   const [attendanceWindow, setAttendanceWindow] = useState<AttendanceWindowConfig>(
     () => loadCachedAttendanceWindow()
   );
 
+  useEffect(() => {
+    if (!sb) return;
+    void sb.auth.getSession().then(({ data }) => {
+      const uid = data.session?.user?.id;
+      if (uid) {
+        setAuthUserId(uid);
+        setQueuedItems(getQueuedAttendanceForUser(uid));
+      }
+    });
+  }, []);
+
   const loadDashboardData = useCallback(async () => {
     if (!sb) {
       setFacilities(PREVIEW_FACILITIES);
+      setLoading(false);
+      return;
+    }
+
+    const cachedFacs = loadCachedFacilities();
+    if (cachedFacs.length > 0) {
+      setFacilities(cachedFacs);
+    }
+    const cachedDash = loadCachedDashboard(profile.id);
+    if (cachedDash) {
+      setToday(cachedDash.today);
+      setRecentRows(cachedDash.recentRows);
+      setNextHoliday(cachedDash.nextHoliday);
+      setMonthSummary(cachedDash.monthSummary);
+    }
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
       setLoading(false);
       return;
     }
@@ -213,62 +260,93 @@ export function InternDashboard({
       .toISOString()
       .slice(0, 10);
 
-    const [todayRes, monthRes, recentRes, holidayRes, facRes] =
-      await Promise.all([
-        sb
-          .from("attendance_records")
-          .select(
-            "attendance_date,attendance_status,recorded_at,gps_verified,absence_reason,administrative_notes"
-          )
-          .eq("attendance_date", todayIso)
-          .maybeSingle(),
-        sb
-          .from("attendance_records")
-          .select("attendance_status")
-          .gte("attendance_date", monthStart)
-          .lt("attendance_date", nextMonth),
-        sb
-          .from("attendance_records")
-          .select(
-            "attendance_date,attendance_status,recorded_at,gps_verified,absence_reason,administrative_notes"
-          )
-          .order("attendance_date", { ascending: false })
-          .limit(30),
-        sb
-          .from("holidays")
-          .select("id,holiday_date,name,attendance_required,is_confirmed")
-          .gte("holiday_date", todayIso)
-          .order("holiday_date")
-          .limit(1)
-          .maybeSingle(),
-        sb
-          .from("facilities")
-          .select("id,name,address,geofence_radius,status")
-          .eq("status", "active")
-          .order("name"),
-      ]);
+    try {
+      const [todayRes, monthRes, recentRes, holidayRes, facRes] =
+        await Promise.all([
+          sb
+            .from("attendance_records")
+            .select(
+              "attendance_date,attendance_status,recorded_at,gps_verified,absence_reason,administrative_notes"
+            )
+            .eq("attendance_date", todayIso)
+            .maybeSingle(),
+          sb
+            .from("attendance_records")
+            .select("attendance_status")
+            .gte("attendance_date", monthStart)
+            .lt("attendance_date", nextMonth),
+          sb
+            .from("attendance_records")
+            .select(
+              "attendance_date,attendance_status,recorded_at,gps_verified,absence_reason,administrative_notes"
+            )
+            .order("attendance_date", { ascending: false })
+            .limit(30),
+          sb
+            .from("holidays")
+            .select("id,holiday_date,name,attendance_required,is_confirmed")
+            .gte("holiday_date", todayIso)
+            .order("holiday_date")
+            .limit(1)
+            .maybeSingle(),
+          sb
+            .from("facilities")
+            .select(
+              "id,name,address,geofence_radius,latitude,longitude,gps_accuracy_threshold,status"
+            )
+            .eq("status", "active")
+            .order("name"),
+        ]);
 
-    setToday((todayRes.data as AttendanceRecord | null) ?? null);
+      if (!todayRes.error && !recentRes.error) {
+        const nextToday = (todayRes.data as AttendanceRecord | null) ?? null;
+        const monthList =
+          (monthRes.data as { attendance_status: string }[] | null) ?? [];
+        const nextSummary = {
+          present: monthList.filter((r) => r.attendance_status === "present").length,
+          late: monthList.filter((r) => r.attendance_status === "late").length,
+          absent: monthList.filter((r) => r.attendance_status === "absent").length,
+          excused: monthList.filter((r) => r.attendance_status === "excused").length,
+        };
+        const nextRecent = (recentRes.data as AttendanceRecord[] | null) ?? [];
+        const nextHol = (holidayRes.data as Holiday | null) ?? null;
 
-    const monthList =
-      (monthRes.data as { attendance_status: string }[] | null) ?? [];
-    setMonthSummary({
-      present: monthList.filter((r) => r.attendance_status === "present").length,
-      late: monthList.filter((r) => r.attendance_status === "late").length,
-      absent: monthList.filter((r) => r.attendance_status === "absent").length,
-      excused: monthList.filter((r) => r.attendance_status === "excused").length,
-    });
+        setToday(nextToday);
+        setMonthSummary(nextSummary);
+        setRecentRows(nextRecent);
+        setNextHoliday(nextHol);
 
-    setRecentRows((recentRes.data as AttendanceRecord[] | null) ?? []);
-    setNextHoliday((holidayRes.data as Holiday | null) ?? null);
-    setFacilities((facRes.data as Facility[] | null) ?? []);
-    setLoading(false);
-  }, []);
+        saveCachedDashboard(profile.id, {
+          today: nextToday,
+          recentRows: nextRecent,
+          nextHoliday: nextHol,
+          monthSummary: nextSummary,
+        });
+      }
+
+      if (!facRes.error && facRes.data) {
+        const nextFacs = facRes.data as Facility[];
+        setFacilities(nextFacs);
+        saveCachedFacilities(nextFacs);
+      }
+    } catch {
+      // Retain offline cache snapshot when network drops
+    } finally {
+      setLoading(false);
+    }
+  }, [profile.id]);
 
   useEffect(() => {
     void loadDashboardData();
-    void fetchAttendanceWindow(sb).then((cfg) => setAttendanceWindow(cfg));
-    if (!previewMode && !profile.facility_id && onRefreshProfile) {
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      void fetchAttendanceWindow(sb).then((cfg) => setAttendanceWindow(cfg));
+    }
+    if (
+      !previewMode &&
+      !profile.facility_id &&
+      onRefreshProfile &&
+      (typeof navigator === "undefined" || navigator.onLine)
+    ) {
       void onRefreshProfile();
     }
     const onWindowUpdate = (ev: Event) => {
@@ -279,13 +357,24 @@ export function InternDashboard({
         setAttendanceWindow(loadCachedAttendanceWindow());
       }
     };
+    const onQueueChange = () => {
+      setQueuedItems(getQueuedAttendanceForUser(authUserId));
+    };
+    const onSynced = () => {
+      setQueuedItems(getQueuedAttendanceForUser(authUserId));
+      void loadDashboardData();
+    };
     window.addEventListener(ATTENDANCE_WINDOW_EVENT, onWindowUpdate);
+    window.addEventListener(OFFLINE_QUEUE_EVENT, onQueueChange);
+    window.addEventListener(OFFLINE_SYNCED_EVENT, onSynced);
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => {
       window.removeEventListener(ATTENDANCE_WINDOW_EVENT, onWindowUpdate);
+      window.removeEventListener(OFFLINE_QUEUE_EVENT, onQueueChange);
+      window.removeEventListener(OFFLINE_SYNCED_EVENT, onSynced);
       clearInterval(timer);
     };
-  }, [loadDashboardData, onRefreshProfile, previewMode, profile.facility_id]);
+  }, [authUserId, loadDashboardData, onRefreshProfile, previewMode, profile.facility_id]);
 
   const selectedFacility = useMemo(
     () => facilities.find((f) => f.id === profile.facility_id) ?? null,
@@ -402,6 +491,72 @@ export function InternDashboard({
       return;
     }
 
+    const queuePresentOffline = (pos: GeolocationPosition): boolean => {
+      const accLimit = Math.max(selectedFacility.gps_accuracy_threshold ?? 60, 150);
+      if (pos.coords.accuracy > accLimit) {
+        setGpsPhase("failed");
+        setGpsMessage(
+          "Your GPS accuracy is too weak to queue offline. Move near a window or outdoors and retry."
+        );
+        return false;
+      }
+
+      let distMeters: number | null = null;
+      if (
+        typeof selectedFacility.latitude === "number" &&
+        typeof selectedFacility.longitude === "number"
+      ) {
+        distMeters = Math.round(
+          haversineMeters(
+            pos.coords.latitude,
+            pos.coords.longitude,
+            selectedFacility.latitude,
+            selectedFacility.longitude
+          )
+        );
+        if (distMeters > selectedFacility.geofence_radius) {
+          setGpsPhase("failed");
+          setGpsMessage(
+            `You are outside the approved ECG attendance location (${distMeters}m away from ${selectedFacility.name}). Move closer and retry.`
+          );
+          return false;
+        }
+      }
+
+      const captureMs = pos.timestamp || Date.now();
+      const captureIso = new Date(captureMs).toISOString();
+      const captureDate = captureIso.slice(0, 10);
+      enqueueAttendance({
+        userId: authUserId,
+        status: "present",
+        attendanceDate: captureDate,
+        capturedAtIso: captureIso,
+        capturedAtMs: captureMs,
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+        distanceMeters: distMeters,
+        reason: null,
+        facilityId: selectedFacility.id,
+        facilityName: selectedFacility.name,
+      });
+      setGpsPhase("recorded");
+      setGpsMessage(
+        "No cellular data — GPS check-in queued offline. It will sync automatically when connectivity returns."
+      );
+      setShowWelcome(true);
+      onToast(
+        "info",
+        "Attendance queued offline. It will auto-sync when connectivity returns."
+      );
+      return true;
+    };
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      queuePresentOffline(pos);
+      return;
+    }
+
     setGpsPhase("verifying");
     setGpsMessage(
       `Verifying coordinates within ${selectedFacility.geofence_radius}m of ${selectedFacility.name}...`
@@ -418,6 +573,11 @@ export function InternDashboard({
 
     let successMsg = "Attendance recorded.";
     if (rpcErr) {
+      if (isLikelyNetworkError(rpcErr)) {
+        queuePresentOffline(pos);
+        return;
+      }
+
       const rpcMsg = (rpcErr.message ?? "").toLowerCase();
       const missingRpc =
         rpcMsg.includes("could not find the function") ||
@@ -442,6 +602,10 @@ export function InternDashboard({
       });
 
       if (error) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          queuePresentOffline(pos);
+          return;
+        }
         const errObj = error as {
           name?: string;
           message?: string;
@@ -504,6 +668,37 @@ export function InternDashboard({
       return;
     }
 
+    const queueAbsentOffline = () => {
+      const captureMs = Date.now();
+      const captureIso = new Date(captureMs).toISOString();
+      enqueueAttendance({
+        userId: authUserId,
+        status: "absent",
+        attendanceDate: captureIso.slice(0, 10),
+        capturedAtIso: captureIso,
+        capturedAtMs: captureMs,
+        latitude: null,
+        longitude: null,
+        accuracy: null,
+        distanceMeters: null,
+        reason: absentReason,
+        facilityId: selectedFacility?.id ?? profile.facility_id,
+        facilityName: selectedFacility?.name ?? null,
+      });
+      setAbsentBusy(false);
+      setAbsentOpen(false);
+      setShowAbsenceWelcome(true);
+      onToast(
+        "info",
+        "Absence queued offline. It will auto-sync when connectivity returns."
+      );
+    };
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      queueAbsentOffline();
+      return;
+    }
+
     setAbsentBusy(true);
     const { error: rpcErr } = await sb.rpc("submit_attendance", {
       p_status: "absent",
@@ -515,6 +710,11 @@ export function InternDashboard({
     });
 
     if (rpcErr) {
+      if (isLikelyNetworkError(rpcErr)) {
+        queueAbsentOffline();
+        return;
+      }
+
       const rpcMsg = (rpcErr.message ?? "").toLowerCase();
       const missingRpc =
         rpcMsg.includes("could not find the function") ||
@@ -534,6 +734,10 @@ export function InternDashboard({
       setAbsentBusy(false);
 
       if (error) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          queueAbsentOffline();
+          return;
+        }
         const errObj = error as {
           name?: string;
           message?: string;
@@ -565,12 +769,66 @@ export function InternDashboard({
     onToast("success", "Absence recorded for today.");
   };
 
+  const handleManualQueueSync = async () => {
+    if (!sb || syncingQueue) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      onToast("info", "Still offline — queued attendance will sync once internet returns.");
+      return;
+    }
+    setSyncingQueue(true);
+    const res = await syncAttendanceQueue(sb);
+    setSyncingQueue(false);
+    setQueuedItems(getQueuedAttendanceForUser(authUserId));
+    if (res.synced > 0) {
+      await loadDashboardData();
+      onToast("success", "Queued offline attendance synced successfully.");
+    } else if (res.lastError) {
+      onToast("error", res.lastError);
+    }
+  };
+
   const windowState = getWindowState(now, attendanceWindow);
   const windowLabel = formatWindowRange(attendanceWindow);
   const todayIso = now.toISOString().slice(0, 10);
+  const pendingToday = useMemo(
+    () => queuedItems.find((q) => q.attendanceDate === todayIso) ?? null,
+    [queuedItems, todayIso]
+  );
+  const effectiveToday: AttendanceRecord | null = useMemo(() => {
+    if (today) return today;
+    if (!pendingToday) return null;
+    return {
+      id: `queued-${pendingToday.id}`,
+      attendance_date: pendingToday.attendanceDate,
+      attendance_status: pendingToday.status,
+      recorded_at: pendingToday.capturedAtIso,
+      gps_verified: pendingToday.status === "present",
+      absence_reason: pendingToday.reason,
+      administrative_notes:
+        pendingToday.lastError ||
+        "Queued offline — auto-syncs when connection returns",
+    };
+  }, [pendingToday, today]);
+  const isTodayQueued = !today && Boolean(pendingToday);
+
+  const visibleRecent = useMemo(() => {
+    if (!pendingToday || recentRows.some((r) => r.attendance_date === todayIso)) {
+      return recentRows.slice(0, 5);
+    }
+    const pendingRow: AttendanceRecord = {
+      id: `queued-${pendingToday.id}`,
+      attendance_date: pendingToday.attendanceDate,
+      attendance_status: pendingToday.status,
+      recorded_at: pendingToday.capturedAtIso,
+      gps_verified: pendingToday.status === "present",
+      absence_reason: pendingToday.reason,
+      administrative_notes: "Pending offline sync",
+    };
+    return [pendingRow, ...recentRows].slice(0, 5);
+  }, [pendingToday, recentRows, todayIso]);
+
   const currentStreak = useMemo(() => computeStreak(recentRows), [recentRows]);
-  const visibleRecent = useMemo(() => recentRows.slice(0, 5), [recentRows]);
-  const canSubmitToday = !today && (windowState.phase === "open" || previewMode);
+  const canSubmitToday = !effectiveToday && (windowState.phase === "open" || previewMode);
   const holidayParts = nextHoliday
     ? getHolidayBadgeParts(nextHoliday.holiday_date)
     : null;
@@ -660,27 +918,45 @@ export function InternDashboard({
                         : "No station assigned yet"}{" "}
                       ·{" "}
                       <span className="mono tabular">
-                        {today
-                          ? `Recorded ${fmtTimeAmPm(today.recorded_at)}`
+                        {effectiveToday
+                          ? `${isTodayQueued ? "Captured" : "Recorded"} ${fmtTimeAmPm(effectiveToday.recorded_at)}`
                           : `${windowState.prefix} ${windowState.clock}`}
                       </span>
                     </p>
                   </div>
 
-                  {today ? (
-                    <div className="ecg-spotlight-recorded" role="status">
-                      <CheckAnimatedIcon />
-                      <span>Attendance recorded today</span>
+                  {effectiveToday ? (
+                    <div
+                      className={`ecg-spotlight-recorded ${isTodayQueued ? "is-queued" : ""}`}
+                      role="status"
+                    >
+                      {isTodayQueued ? <CloudSyncIcon /> : <CheckAnimatedIcon />}
+                      <span>
+                        {isTodayQueued
+                          ? "Queued offline · auto-syncs online"
+                          : "Attendance recorded today"}
+                      </span>
                       <StatusBadge
-                        status={today.attendance_status}
+                        status={effectiveToday.attendance_status}
                         pulse={
-                          today.attendance_status === "present" ||
-                          today.attendance_status === "absent"
+                          !isTodayQueued &&
+                          (effectiveToday.attendance_status === "present" ||
+                            effectiveToday.attendance_status === "absent")
                         }
                       />
                       <span className="mono">
-                        {fmtTimeAmPm(today.recorded_at)}
+                        {fmtTimeAmPm(effectiveToday.recorded_at)}
                       </span>
+                      {isTodayQueued && (
+                        <button
+                          type="button"
+                          className="ecg-queued-sync-btn"
+                          disabled={syncingQueue}
+                          onClick={() => void handleManualQueueSync()}
+                        >
+                          {syncingQueue ? "Syncing..." : "Sync now"}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="ecg-spotlight-actions">
@@ -811,8 +1087,8 @@ export function InternDashboard({
                       Check-in Window · {windowLabel}
                     </h2>
                     <p className="ecg-spotlight-meta mono tabular">
-                      {today
-                        ? `Completed today at ${fmtTimeAmPm(today.recorded_at)} · Live ${fmtLiveAccraClock(now)}`
+                      {effectiveToday
+                        ? `${isTodayQueued ? "Queued offline at" : "Completed today at"} ${fmtTimeAmPm(effectiveToday.recorded_at)} · Live ${fmtLiveAccraClock(now)}`
                         : `${windowState.prefix} ${windowState.clock} · Accra ${fmtLiveAccraClock(now)}`}
                     </p>
                   </div>
@@ -822,13 +1098,13 @@ export function InternDashboard({
                     role="progressbar"
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    aria-valuenow={today ? 100 : windowState.progressPct}
+                    aria-valuenow={effectiveToday ? 100 : windowState.progressPct}
                     aria-label="Daily attendance window progress"
                   >
                     <div
                       className="ecg-window-fill"
                       style={{
-                        width: `${today ? 100 : windowState.progressPct}%`,
+                        width: `${effectiveToday ? 100 : windowState.progressPct}%`,
                       }}
                     />
                   </div>
@@ -1048,7 +1324,9 @@ export function InternDashboard({
         open={showWelcome}
         fullName={profile.full_name ?? "Intern"}
         stationName={selectedFacility?.name ?? "ECG Station"}
-        recordedTimeText={fmtTimeAmPm(today?.recorded_at ?? new Date().toISOString())}
+        recordedTimeText={fmtTimeAmPm(
+          effectiveToday?.recorded_at ?? new Date().toISOString()
+        )}
         onGoToDashboard={() => setShowWelcome(false)}
         onOpenLogbook={() => {
           setShowWelcome(false);
@@ -1060,7 +1338,9 @@ export function InternDashboard({
         open={showAbsenceWelcome}
         fullName={profile.full_name ?? "Intern"}
         stationName={selectedFacility?.name ?? "ECG Station"}
-        recordedTimeText={fmtTimeAmPm(today?.recorded_at ?? new Date().toISOString())}
+        recordedTimeText={fmtTimeAmPm(
+          effectiveToday?.recorded_at ?? new Date().toISOString()
+        )}
         onGoToDashboard={() => setShowAbsenceWelcome(false)}
         onViewHistory={() => {
           setShowAbsenceWelcome(false);

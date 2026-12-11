@@ -13,7 +13,28 @@ export type Facility = {
   name: string;
   address: string | null;
   geofence_radius: number;
+  latitude?: number;
+  longitude?: number;
+  gps_accuracy_threshold?: number;
   status?: string;
+};
+
+export type QueuedAttendanceItem = {
+  id: string;
+  userId: string;
+  status: "present" | "absent";
+  attendanceDate: string;
+  capturedAtIso: string;
+  capturedAtMs: number;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy: number | null;
+  distanceMeters: number | null;
+  reason: string | null;
+  facilityId: string | null;
+  facilityName: string | null;
+  syncAttempts: number;
+  lastError: string | null;
 };
 
 export type InternRosterItem = {

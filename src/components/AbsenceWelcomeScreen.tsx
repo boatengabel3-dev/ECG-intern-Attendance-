@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
+import stationPhotoUrl from "../assets/images/ecg_substation_field_1797026150868.jpg";
 import { HistoryIcon, HomeIcon, SparkleIcon } from "./Icons";
 
 const ABSENCE_CONFETTI_PIECES = [

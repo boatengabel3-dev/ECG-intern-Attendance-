@@ -359,13 +359,16 @@ $$;
 
 grant execute on function public.admin_set_intern_status(uuid, text) to authenticated;
 
+drop function if exists public.submit_attendance(text, double precision, double precision, double precision, double precision, text);
+
 create or replace function public.submit_attendance(
   p_status text,
   p_latitude double precision default null,
   p_longitude double precision default null,
   p_accuracy double precision default null,
   p_timestamp_ms double precision default null,
-  p_reason text default null
+  p_reason text default null,
+  p_offline_queued boolean default false
 )
 returns table (
   attendance_status att_status,
@@ -387,8 +390,9 @@ declare
   v_win_open_mins int;
   v_win_close_mins int;
   v_now timestamptz := now();
-  v_utc timestamp := (now() at time zone 'UTC');
-  v_today date := (now() at time zone 'UTC')::date;
+  v_recorded_at timestamptz := now();
+  v_utc timestamp;
+  v_today date;
   v_now_mins int;
   v_holiday_name text;
   v_now_ms double precision;
@@ -423,6 +427,20 @@ begin
     raise exception 'Only intern accounts can submit daily intern attendance.';
   end if;
 
+  v_now_ms := extract(epoch from v_now) * 1000.0;
+  if coalesce(p_offline_queued, false) and p_timestamp_ms is not null then
+    if p_timestamp_ms > (v_now_ms + 120000.0) or (v_now_ms - p_timestamp_ms) > 86400000.0 then
+      raise exception 'Offline capture timestamp is out of range. Please submit again.';
+    end if;
+    v_recorded_at := to_timestamp(p_timestamp_ms / 1000.0);
+  else
+    v_recorded_at := v_now;
+  end if;
+
+  v_utc := (v_recorded_at at time zone 'UTC');
+  v_today := v_utc::date;
+  v_now_mins := extract(hour from v_utc)::int * 60 + extract(minute from v_utc)::int;
+
   select s.open_time, s.close_time into v_open_time, v_close_time
   from public.attendance_settings s where s.id = 'default' limit 1;
 
@@ -431,7 +449,6 @@ begin
 
   v_win_open_mins := split_part(v_open_time, ':', 1)::int * 60 + split_part(v_open_time, ':', 2)::int;
   v_win_close_mins := split_part(v_close_time, ':', 1)::int * 60 + split_part(v_close_time, ':', 2)::int;
-  v_now_mins := extract(hour from v_utc)::int * 60 + extract(minute from v_utc)::int;
 
   if (v_prof.internship_start_date is not null and v_prof.internship_start_date > v_today)
      or (v_prof.internship_end_date is not null and v_prof.internship_end_date < v_today) then
@@ -449,7 +466,7 @@ begin
 
   if v_status = 'absent' then
     insert into public.attendance_records (intern_id, facility_id, attendance_date, attendance_status, recorded_at, gps_verified, absence_reason)
-    values (v_prof.id, v_prof.facility_id, v_today, 'absent'::att_status, v_now, false, nullif(left(trim(coalesce(p_reason, '')), 200), ''))
+    values (v_prof.id, v_prof.facility_id, v_today, 'absent'::att_status, v_recorded_at, false, nullif(left(trim(coalesce(p_reason, '')), 200), ''))
     returning public.attendance_records.attendance_status, public.attendance_records.recorded_at, public.attendance_records.attendance_date
     into v_rec;
   else
@@ -457,14 +474,13 @@ begin
        or abs(p_latitude) > 90 or abs(p_longitude) > 180 or p_accuracy <= 0 then
       raise exception 'Your location could not be read. Please try again.';
     end if;
-    v_now_ms := extract(epoch from v_now) * 1000.0;
-    if abs(v_now_ms - p_timestamp_ms) > 120000.0 then
+    if not coalesce(p_offline_queued, false) and abs(v_now_ms - p_timestamp_ms) > 120000.0 then
       raise exception 'Location reading is stale. Please try again.';
     end if;
 
     select f.* into v_fac from public.facilities f where f.id = v_prof.facility_id and f.status = 'active' limit 1;
     if v_fac.id is null then
-      raise exception 'No active facility assigned. Contact your coordinator.';
+      raise exception 'No active facility assigned. Contact your administrator.';
     end if;
 
     v_acc_limit := greatest(coalesce(v_fac.gps_accuracy_threshold, 60), 150);
@@ -482,7 +498,7 @@ begin
     end if;
 
     insert into public.attendance_records (intern_id, facility_id, attendance_date, attendance_status, recorded_at, gps_verified, gps_accuracy, distance_from_facility)
-    values (v_prof.id, v_prof.facility_id, v_today, 'present'::att_status, v_now, true, p_accuracy, round(v_dist))
+    values (v_prof.id, v_prof.facility_id, v_today, 'present'::att_status, v_recorded_at, true, p_accuracy, round(v_dist))
     returning public.attendance_records.attendance_status, public.attendance_records.recorded_at, public.attendance_records.attendance_date
     into v_rec;
   end if;
@@ -494,7 +510,7 @@ exception
 end;
 $$;
 
-grant execute on function public.submit_attendance(text, double precision, double precision, double precision, double precision, text) to authenticated;
+grant execute on function public.submit_attendance(text, double precision, double precision, double precision, double precision, text, boolean) to authenticated;
 
 notify pgrst, 'reload schema';`;
 

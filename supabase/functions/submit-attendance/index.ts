@@ -52,13 +52,25 @@ Deno.serve(async (req) => {
     return json({ error: "Invalid request." }, 400);
   }
 
-  const { data: p } = await db
+  let { data: p } = await db
     .from("profiles")
     .select(
       "id,account_status,role,facility_id,internship_start_date,internship_end_date"
     )
     .eq("auth_user_id", user.id)
-    .single();
+    .maybeSingle();
+
+  if (!p && user.email) {
+    const byEmail = await db
+      .from("profiles")
+      .select(
+        "id,account_status,role,facility_id,internship_start_date,internship_end_date"
+      )
+      .ilike("email", user.email)
+      .maybeSingle();
+    p = byEmail.data;
+  }
+
   if (!p || p.account_status !== "active" || p.role !== "intern") {
     return json({ error: "Your account is not active." }, 403);
   }
@@ -84,9 +96,25 @@ Deno.serve(async (req) => {
   const openMins = parseMinutes(openTime);
   const closeMins = parseMinutes(closeTime);
 
-  const now = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const isOfflineQueued = body.offline_queued === true;
+  const rawTs = typeof body.timestamp === "number" && isFinite(body.timestamp)
+    ? body.timestamp
+    : null;
+  const serverNow = new Date();
+  let effectiveDateObj = serverNow;
+  if (isOfflineQueued && rawTs !== null) {
+    const ageMs = serverNow.getTime() - rawTs;
+    if (ageMs < -120_000 || ageMs > 86_400_000) {
+      return json(
+        { error: "Offline capture timestamp is out of range. Please submit again." },
+        400
+      );
+    }
+    effectiveDateObj = new Date(rawTs);
+  }
+
+  const today = effectiveDateObj.toISOString().slice(0, 10);
+  const mins = effectiveDateObj.getUTCHours() * 60 + effectiveDateObj.getUTCMinutes();
   if (
     (p.internship_start_date && p.internship_start_date > today) ||
     (p.internship_end_date && p.internship_end_date < today)
@@ -117,7 +145,7 @@ Deno.serve(async (req) => {
     intern_id: p.id,
     facility_id: p.facility_id,
     attendance_date: today,
-    recorded_at: now.toISOString(),
+    recorded_at: effectiveDateObj.toISOString(),
   };
 
   if (body.status === "absent") {
@@ -140,7 +168,7 @@ Deno.serve(async (req) => {
         400
       );
     }
-    if (Math.abs(now.getTime() - ts) > 60_000) {
+    if (!isOfflineQueued && Math.abs(serverNow.getTime() - ts) > 120_000) {
       return json(
         { error: "Location reading is stale. Please try again." },
         400
@@ -154,11 +182,11 @@ Deno.serve(async (req) => {
       .single();
     if (!f) {
       return json(
-        { error: "No active facility assigned. Contact your coordinator." },
+        { error: "No active facility assigned. Contact your administrator." },
         409
       );
     }
-    const effectiveAccuracyLimit = Math.max(Number(f.gps_accuracy_threshold) || 60, 100);
+    const effectiveAccuracyLimit = Math.max(Number(f.gps_accuracy_threshold) || 60, 150);
     if (ac > effectiveAccuracyLimit) {
       return json(
         {

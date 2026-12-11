@@ -3604,6 +3604,7 @@ tbody tr:hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: calc(100vw - 32px);
   padding: 9px 14px;
   border-radius: 10px;
   background: #92400E;
@@ -3611,6 +3612,56 @@ tbody tr:hover {
   font-size: 13px;
   font-weight: 600;
   box-shadow: 0 8px 24px rgba(19, 42, 32, 0.22);
+}
+
+.pwa-offline-banner.is-sync-pending {
+  background: #1D4ED8;
+}
+
+.pwa-offline-sync-btn {
+  margin-left: 4px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pwa-offline-sync-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.ecg-spotlight-recorded.is-queued {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(254, 243, 199, 0.96);
+  color: #92400E;
+}
+
+:root.dark .ecg-spotlight-recorded.is-queued {
+  background: rgba(120, 53, 15, 0.92);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #FEF3C7;
+}
+
+.ecg-queued-sync-btn {
+  margin-left: auto;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+  background: #D97706;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ecg-queued-sync-btn:hover:not(:disabled) {
+  background: #B45309;
 }
 
 @media (min-width: 768px) {
@@ -5877,7 +5928,12 @@ tbody tr:hover {
 
   .ecg-confetti-piece,
   .ecg-welcome-halo,
+  .ecg-welcome-rays,
+  .ecg-welcome-ring-gold,
+  .ecg-welcome-sparkle,
+  .ecg-welcome-check-sheen,
   .ecg-welcome-check-circle,
+  .ecg-welcome-btn-primary::after,
   .ecg-absence-badge-circle,
   .ecg-absence-rays,
   .ecg-welcome-kicker,
@@ -6161,15 +6217,47 @@ tbody tr:hover {
   text-align: center;
 }
 
-/* Pulsing Halo & Checkmark Stage */
+/* Pulsing Golden Halo, Sunburst Rays & Checkmark Stage */
 .ecg-welcome-check-stage {
   position: relative;
-  width: 132px;
-  height: 132px;
+  width: 148px;
+  height: 148px;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 16px;
+}
+
+.ecg-welcome-rays {
+  position: absolute;
+  inset: -48px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from -6deg,
+    rgba(250, 204, 21, 0.22) 0deg 9deg,
+    transparent 9deg 24deg
+  );
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.92) 24%, transparent 74%);
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.92) 24%, transparent 74%);
+  pointer-events: none;
+  animation: ecgRaysSpin 24s linear infinite;
+}
+
+:root.dark .ecg-welcome-rays {
+  background: repeating-conic-gradient(
+    from -6deg,
+    rgba(250, 204, 21, 0.28) 0deg 9deg,
+    transparent 9deg 24deg
+  );
+}
+
+@keyframes ecgRaysSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .ecg-welcome-halo {
@@ -6182,29 +6270,60 @@ tbody tr:hover {
   inset: 0;
   background: radial-gradient(
     circle,
-    rgba(34, 197, 94, 0.24) 0%,
-    rgba(34, 197, 94, 0.08) 58%,
+    rgba(250, 204, 21, 0.28) 0%,
+    rgba(34, 197, 94, 0.14) 56%,
     rgba(34, 197, 94, 0) 76%
   );
-  animation: ecgHaloPulse 2.4s ease-in-out infinite;
+  animation: ecgHaloPulse 2.3s ease-in-out infinite;
+}
+
+.ecg-welcome-ring-gold {
+  position: absolute;
+  inset: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(250, 204, 21, 0.56);
+  box-shadow:
+    0 0 22px rgba(250, 204, 21, 0.34),
+    inset 0 0 14px rgba(250, 204, 21, 0.22);
+  pointer-events: none;
+  animation: ecgRingRipple 2.3s ease-in-out infinite;
+}
+
+:root.dark .ecg-welcome-ring-gold {
+  border-color: rgba(253, 224, 71, 0.72);
+  box-shadow:
+    0 0 28px rgba(250, 204, 21, 0.48),
+    inset 0 0 16px rgba(250, 204, 21, 0.28);
+}
+
+@keyframes ecgRingRipple {
+  0%,
+  100% {
+    transform: scale(0.95);
+    opacity: 0.76;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
 }
 
 .ecg-welcome-halo-inner {
-  inset: 14px;
+  inset: 18px;
   background: radial-gradient(
     circle,
     rgba(34, 197, 94, 0.34) 0%,
-    rgba(34, 197, 94, 0.14) 68%,
+    rgba(250, 204, 21, 0.22) 68%,
     rgba(34, 197, 94, 0) 100%
   );
-  animation: ecgHaloPulse 2.4s ease-in-out 280ms infinite;
+  animation: ecgHaloPulse 2.3s ease-in-out 260ms infinite;
 }
 
 :root.dark .ecg-welcome-halo-outer {
   background: radial-gradient(
     circle,
-    rgba(250, 204, 21, 0.26) 0%,
-    rgba(34, 197, 94, 0.14) 55%,
+    rgba(250, 204, 21, 0.34) 0%,
+    rgba(34, 197, 94, 0.18) 54%,
     rgba(250, 204, 21, 0) 76%
   );
 }
@@ -6212,8 +6331,8 @@ tbody tr:hover {
 :root.dark .ecg-welcome-halo-inner {
   background: radial-gradient(
     circle,
-    rgba(74, 222, 128, 0.36) 0%,
-    rgba(250, 204, 21, 0.22) 66%,
+    rgba(74, 222, 128, 0.38) 0%,
+    rgba(250, 204, 21, 0.28) 66%,
     rgba(250, 204, 21, 0) 100%
   );
 }
@@ -6221,11 +6340,64 @@ tbody tr:hover {
 @keyframes ecgHaloPulse {
   0%,
   100% {
-    transform: scale(0.95);
+    transform: scale(0.94);
     opacity: 0.85;
   }
   50% {
-    transform: scale(1.07);
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+.ecg-welcome-sparkle {
+  position: absolute;
+  z-index: 3;
+  color: #FACC15;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.6));
+  animation: ecgSparkleTwinkle 2.1s ease-in-out infinite;
+}
+
+.ecg-welcome-sparkle svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.ecg-welcome-sparkle.is-tl {
+  top: 12px;
+  left: 14px;
+  animation-delay: 0ms;
+}
+
+.ecg-welcome-sparkle.is-tr {
+  top: 10px;
+  right: 16px;
+  color: #FEF08A;
+  animation-delay: 480ms;
+}
+
+.ecg-welcome-sparkle.is-bl {
+  bottom: 16px;
+  left: 12px;
+  color: #FEF08A;
+  animation-delay: 920ms;
+}
+
+.ecg-welcome-sparkle.is-br {
+  bottom: 14px;
+  right: 14px;
+  animation-delay: 1380ms;
+}
+
+@keyframes ecgSparkleTwinkle {
+  0%,
+  100% {
+    transform: scale(0.65) rotate(0deg);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.18) rotate(18deg);
     opacity: 1;
   }
 }
@@ -6233,31 +6405,61 @@ tbody tr:hover {
 .ecg-welcome-check-circle {
   position: relative;
   z-index: 2;
-  width: 78px;
-  height: 78px;
+  width: 82px;
+  height: 82px;
   border-radius: 50%;
+  overflow: hidden;
   background: linear-gradient(145deg, #22C55E 0%, #16A34A 100%);
-  border: 3px solid rgba(255, 255, 255, 0.86);
+  border: 3px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 10px 24px rgba(22, 163, 74, 0.34),
-    0 0 0 6px rgba(34, 197, 94, 0.16);
+    0 10px 26px rgba(22, 163, 74, 0.38),
+    0 0 0 6px rgba(250, 204, 21, 0.24),
+    0 0 24px rgba(250, 204, 21, 0.28);
   color: #FFFFFF;
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: ecgWelcomePop 420ms var(--ease-spring) both;
+  animation: ecgWelcomePop 440ms var(--ease-spring) both;
 }
 
 :root.dark .ecg-welcome-check-circle {
-  border-color: rgba(254, 240, 138, 0.72);
+  border-color: rgba(255, 255, 255, 0.94);
   box-shadow:
-    0 10px 28px rgba(34, 197, 94, 0.42),
-    0 0 22px rgba(250, 204, 21, 0.26);
+    0 10px 30px rgba(34, 197, 94, 0.48),
+    0 0 0 6px rgba(250, 204, 21, 0.3),
+    0 0 32px rgba(250, 204, 21, 0.44);
+}
+
+.ecg-welcome-check-sheen {
+  position: absolute;
+  inset: -40% -60%;
+  background: linear-gradient(
+    115deg,
+    rgba(255, 255, 255, 0) 35%,
+    rgba(255, 255, 255, 0.56) 50%,
+    rgba(255, 255, 255, 0) 65%
+  );
+  transform: translateX(-120%);
+  pointer-events: none;
+  animation: ecgLightSweep 2.8s cubic-bezier(0.22, 1, 0.36, 1) 520ms infinite;
+}
+
+@keyframes ecgLightSweep {
+  0% {
+    transform: translateX(-120%);
+  }
+  38%,
+  100% {
+    transform: translateX(120%);
+  }
 }
 
 .ecg-welcome-check-svg {
-  width: 38px;
-  height: 38px;
+  position: relative;
+  z-index: 2;
+  width: 40px;
+  height: 40px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
 }
 
 .ecg-welcome-check-svg path {
@@ -6313,7 +6515,13 @@ tbody tr:hover {
 }
 
 :root.dark .ecg-welcome-title {
+  color: #FDE047;
+  text-shadow: 0 4px 20px rgba(250, 204, 21, 0.22);
+}
+
+:root.dark .is-absence .ecg-welcome-title {
   color: #FFFFFF;
+  text-shadow: none;
 }
 
 .ecg-welcome-wish {
@@ -6431,10 +6639,27 @@ tbody tr:hover {
 }
 
 .ecg-welcome-btn-primary {
+  position: relative;
+  overflow: hidden;
   border: 1px solid #1E40AF;
   background: linear-gradient(180deg, #2563EB 0%, #1D4ED8 100%);
   color: #FFFFFF;
   box-shadow: 0 4px 12px rgba(29, 78, 216, 0.28);
+}
+
+.ecg-welcome-btn-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0 -45%;
+  background: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0) 36%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(255, 255, 255, 0) 64%
+  );
+  transform: translateX(-110%);
+  pointer-events: none;
+  animation: ecgLightSweep 3.4s cubic-bezier(0.22, 1, 0.36, 1) 800ms infinite;
 }
 
 .ecg-welcome-btn-primary:hover {

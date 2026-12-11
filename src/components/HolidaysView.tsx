@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
+import ghanaHolidayPhotoUrl from "../assets/images/ghana_holiday_flag_1797026538911.jpg";
+import { loadCachedHolidays, saveCachedHolidays } from "../offlineQueue";
 import { sb } from "../supabase";
 import type { Holiday } from "../types";
 import { CalendarEmptyIcon, CalendarIcon } from "./Icons";
@@ -35,7 +36,18 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
       return;
     }
 
-    setLoading(true);
+    const cached = loadCachedHolidays();
+    if (cached && cached.length > 0) {
+      setHolidays(cached);
+      setSelectedId(cached[0]?.id ?? null);
+    }
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(!cached);
     sb.from("holidays")
       .select(
         "id,holiday_date,name,description,holiday_type,is_confirmed,attendance_required,notification_message"
@@ -43,9 +55,12 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
       .gte("holiday_date", new Date().toISOString().slice(0, 10))
       .order("holiday_date")
       .then((res) => {
-        const list = (res.data as Holiday[] | null) ?? [];
-        setHolidays(list);
-        setSelectedId(list[0]?.id ?? null);
+        if (!res.error && res.data) {
+          const list = res.data as Holiday[];
+          setHolidays(list);
+          setSelectedId(list[0]?.id ?? null);
+          saveCachedHolidays(list);
+        }
         setLoading(false);
       });
   }, []);
@@ -89,8 +104,8 @@ export function HolidaysView({ previewMode = false }: { previewMode?: boolean })
           </div>
           <div className="formal-banner-thumb" aria-hidden="true">
             <img
-              src={stationPhotoUrl}
-              alt="Electricity Company of Ghana operations facility"
+              src={ghanaHolidayPhotoUrl}
+              alt="Ghana national flag flying at a sunlit civic plaza in Accra"
               referrerPolicy="no-referrer"
             />
           </div>

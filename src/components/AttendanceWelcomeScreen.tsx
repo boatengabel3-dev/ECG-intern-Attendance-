@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
+import stationPhotoUrl from "../assets/images/ecg_substation_field_1797026150868.jpg";
 import { BookOpenIcon, HomeIcon, SparkleIcon } from "./Icons";
 
 const CONFETTI_PIECES = [
@@ -131,17 +131,24 @@ export function AttendanceWelcomeScreen({
         </div>
 
         <div className="ecg-welcome-center">
-          {/* Glowing Emerald Checkmark Emblem */}
+          {/* Glowing Emerald Checkmark Emblem with Golden Sunburst Rays & Sparkles */}
           <div className="ecg-welcome-check-stage" aria-hidden="true">
+            <div className="ecg-welcome-rays" />
             <div className="ecg-welcome-halo ecg-welcome-halo-outer" />
+            <div className="ecg-welcome-ring-gold" />
             <div className="ecg-welcome-halo ecg-welcome-halo-inner" />
+            <span className="ecg-welcome-sparkle is-tl"><SparkleIcon /></span>
+            <span className="ecg-welcome-sparkle is-tr"><SparkleIcon /></span>
+            <span className="ecg-welcome-sparkle is-bl"><SparkleIcon /></span>
+            <span className="ecg-welcome-sparkle is-br"><SparkleIcon /></span>
             <div className="ecg-welcome-check-circle">
+              <span className="ecg-welcome-check-sheen" />
               <svg
                 className="ecg-welcome-check-svg"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="3"
+                strokeWidth="3.2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >

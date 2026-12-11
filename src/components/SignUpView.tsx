@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import stationPhotoUrl from "../assets/images/ecg_station_spotlight_1796850961305.jpg";
+import stationPhotoUrl from "../assets/images/ecg_substation_field_1797026150868.jpg";
 import { isSupabaseConfigured, sb } from "../supabase";
 import {
   ArrowLeftIcon,
