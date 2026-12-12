@@ -11,7 +11,6 @@ import {
   CheckAnimatedIcon,
   CloudSyncIcon,
   CrosshairIcon,
-  InfoCircleIcon,
   LocationBeaconIcon,
   MapPinIcon,
   ShieldCheckIcon,
@@ -19,6 +18,7 @@ import {
 import { AbsenceWelcomeScreen } from "./AbsenceWelcomeScreen";
 import { AttendanceWelcomeScreen } from "./AttendanceWelcomeScreen";
 import { Modal, SkeletonCard, StatusBadge } from "./MotionPrimitives";
+import { VoiceAbsenceField } from "./VoiceAbsenceField";
 import {
   ATTENDANCE_WINDOW_EVENT,
   type AttendanceWindowConfig,
@@ -40,6 +40,8 @@ import {
   saveCachedFacilities,
   syncAttendanceQueue,
 } from "../offlineQueue";
+import { buildHolidayWishCopy } from "../holidayAlerts";
+import { useAutoPresenceWatch } from "../hooks/useAutoPresenceWatch";
 
 type GpsPhase =
   | "idle"
@@ -204,6 +206,7 @@ export function InternDashboard({
   const [gpsMessage, setGpsMessage] = useState("");
   const [absentOpen, setAbsentOpen] = useState(false);
   const [absentReason, setAbsentReason] = useState("Sick leave");
+  const [absentDetails, setAbsentDetails] = useState("");
   const [absentBusy, setAbsentBusy] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const [showAbsenceWelcome, setShowAbsenceWelcome] = useState(false);
@@ -284,7 +287,7 @@ export function InternDashboard({
             .limit(30),
           sb
             .from("holidays")
-            .select("id,holiday_date,name,attendance_required,is_confirmed")
+            .select("id,holiday_date,name,attendance_required,is_confirmed,notification_message")
             .gte("holiday_date", todayIso)
             .order("holiday_date")
             .limit(1)
@@ -380,6 +383,212 @@ export function InternDashboard({
     () => facilities.find((f) => f.id === profile.facility_id) ?? null,
     [facilities, profile.facility_id]
   );
+
+  const windowState = getWindowState(now, attendanceWindow);
+  const windowLabel = formatWindowRange(attendanceWindow);
+  const todayIso = now.toISOString().slice(0, 10);
+  const pendingToday = useMemo(
+    () => queuedItems.find((q) => q.attendanceDate === todayIso) ?? null,
+    [queuedItems, todayIso]
+  );
+  const effectiveToday: AttendanceRecord | null = useMemo(() => {
+    if (today) return today;
+    if (!pendingToday) return null;
+    return {
+      id: `queued-${pendingToday.id}`,
+      attendance_date: pendingToday.attendanceDate,
+      attendance_status: pendingToday.status,
+      recorded_at: pendingToday.capturedAtIso,
+      gps_verified: pendingToday.status === "present",
+      absence_reason: pendingToday.reason,
+      administrative_notes:
+        pendingToday.lastError ||
+        "Queued offline — auto-syncs when connection returns",
+    };
+  }, [pendingToday, today]);
+  const isTodayQueued = !today && Boolean(pendingToday);
+
+  const todayHoliday =
+    nextHoliday && nextHoliday.holiday_date === todayIso ? nextHoliday : null;
+  const holidayExemptToday = Boolean(
+    todayHoliday && !todayHoliday.attendance_required
+  );
+  const canSubmitToday =
+    !effectiveToday &&
+    !holidayExemptToday &&
+    (windowState.phase === "open" || previewMode);
+
+  const submitPresentPosition = useCallback(
+    async (pos: GeolocationPosition): Promise<boolean> => {
+      if (!selectedFacility || !sb) return false;
+
+      const queuePresentOffline = (): boolean => {
+        const accLimit = Math.max(
+          selectedFacility.gps_accuracy_threshold ?? 60,
+          150
+        );
+        if (pos.coords.accuracy > accLimit) {
+          setGpsPhase("failed");
+          setGpsMessage(
+            "Your GPS accuracy is too weak to queue offline. Move near a window or outdoors and retry."
+          );
+          return false;
+        }
+
+        let distMeters: number | null = null;
+        if (
+          typeof selectedFacility.latitude === "number" &&
+          typeof selectedFacility.longitude === "number"
+        ) {
+          distMeters = Math.round(
+            haversineMeters(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              selectedFacility.latitude,
+              selectedFacility.longitude
+            )
+          );
+          if (distMeters > selectedFacility.geofence_radius) {
+            setGpsPhase("failed");
+            setGpsMessage(
+              `You are outside the approved ECG attendance location (${distMeters}m away from ${selectedFacility.name}). Move closer and retry.`
+            );
+            return false;
+          }
+        }
+
+        const captureMs = pos.timestamp || Date.now();
+        const captureIso = new Date(captureMs).toISOString();
+        const captureDate = captureIso.slice(0, 10);
+        enqueueAttendance({
+          userId: authUserId,
+          status: "present",
+          attendanceDate: captureDate,
+          capturedAtIso: captureIso,
+          capturedAtMs: captureMs,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          distanceMeters: distMeters,
+          reason: null,
+          facilityId: selectedFacility.id,
+          facilityName: selectedFacility.name,
+        });
+        setGpsPhase("recorded");
+        setGpsMessage(
+          "No cellular data — GPS check-in queued offline. It will sync automatically when connectivity returns."
+        );
+        setShowWelcome(true);
+        onToast(
+          "info",
+          "Attendance queued offline. It will auto-sync when connectivity returns."
+        );
+        return true;
+      };
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return queuePresentOffline();
+      }
+
+      setGpsPhase("verifying");
+      setGpsMessage(
+        `Verifying coordinates within ${selectedFacility.geofence_radius}m of ${selectedFacility.name}...`
+      );
+
+      const { error: rpcErr } = await sb.rpc("submit_attendance", {
+        p_status: "present",
+        p_latitude: pos.coords.latitude,
+        p_longitude: pos.coords.longitude,
+        p_accuracy: pos.coords.accuracy,
+        p_timestamp_ms: pos.timestamp,
+        p_reason: null,
+      });
+
+      let successMsg = "Attendance recorded.";
+
+      if (rpcErr) {
+        if (isLikelyNetworkError(rpcErr)) {
+          return queuePresentOffline();
+        }
+
+        const rpcMsg = (rpcErr.message ?? "").toLowerCase();
+        const missingRpc =
+          rpcMsg.includes("could not find the function") ||
+          rpcMsg.includes("does not exist") ||
+          rpcErr.code === "PGRST202" ||
+          rpcErr.code === "42883";
+
+        if (!missingRpc) {
+          setGpsPhase("failed");
+          setGpsMessage(rpcErr.message || "Location verification failed.");
+          return false;
+        }
+
+        const { data, error } = await sb.functions.invoke("submit-attendance", {
+          body: {
+            status: "present",
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            timestamp: pos.timestamp,
+          },
+        });
+
+        if (error) {
+          if (typeof navigator !== "undefined" && !navigator.onLine) {
+            return queuePresentOffline();
+          }
+          const errObj = error as {
+            name?: string;
+            message?: string;
+            context?: { json?: () => Promise<{ error?: string }> };
+          };
+          const errBody = await errObj.context?.json?.().catch(() => null);
+          const fnMsg = errBody?.error ?? errObj.message ?? "";
+          const lowerFnMsg = fnMsg.toLowerCase();
+          const isFetchErr =
+            (errObj.name ?? "").toLowerCase() === "functionsfetcherror" ||
+            lowerFnMsg.includes("failed to send a request") ||
+            lowerFnMsg.includes("edge function") ||
+            lowerFnMsg.includes("failed to fetch");
+
+          setGpsPhase("failed");
+          setGpsMessage(
+            isFetchErr
+              ? "Attendance verification SQL is not installed in Supabase yet. Have your Admin open Admin -> Copy Station SQL, run it in your Supabase SQL Editor, then retry."
+              : fnMsg || "Location verification failed. Please try again."
+          );
+          return false;
+        }
+
+        successMsg =
+          (data as { message?: string })?.message ?? "Attendance recorded.";
+      }
+
+      setGpsPhase("verified");
+      setGpsMessage("Building perimeter confirmed. Recording attendance...");
+      await loadDashboardData();
+      setGpsPhase("recorded");
+      setGpsMessage(successMsg);
+      setShowWelcome(true);
+      onToast("success", "Attendance recorded for today.");
+      return true;
+    },
+    [authUserId, loadDashboardData, onToast, selectedFacility]
+  );
+
+  useAutoPresenceWatch({
+    userId: authUserId,
+    facility: selectedFacility,
+    todayIso,
+    alreadyRecorded: Boolean(effectiveToday),
+    holidayExempt: holidayExemptToday,
+    windowOpen: windowState.phase === "open",
+    previewMode,
+    isSubmittingManual:
+      gpsPhase === "requesting" || gpsPhase === "verifying",
+    onAutoSubmitPosition: submitPresentPosition,
+  });
 
   const handlePresent = async () => {
     if (gpsPhase === "requesting" || gpsPhase === "verifying") return;
@@ -491,158 +700,15 @@ export function InternDashboard({
       return;
     }
 
-    const queuePresentOffline = (pos: GeolocationPosition): boolean => {
-      const accLimit = Math.max(selectedFacility.gps_accuracy_threshold ?? 60, 150);
-      if (pos.coords.accuracy > accLimit) {
-        setGpsPhase("failed");
-        setGpsMessage(
-          "Your GPS accuracy is too weak to queue offline. Move near a window or outdoors and retry."
-        );
-        return false;
-      }
-
-      let distMeters: number | null = null;
-      if (
-        typeof selectedFacility.latitude === "number" &&
-        typeof selectedFacility.longitude === "number"
-      ) {
-        distMeters = Math.round(
-          haversineMeters(
-            pos.coords.latitude,
-            pos.coords.longitude,
-            selectedFacility.latitude,
-            selectedFacility.longitude
-          )
-        );
-        if (distMeters > selectedFacility.geofence_radius) {
-          setGpsPhase("failed");
-          setGpsMessage(
-            `You are outside the approved ECG attendance location (${distMeters}m away from ${selectedFacility.name}). Move closer and retry.`
-          );
-          return false;
-        }
-      }
-
-      const captureMs = pos.timestamp || Date.now();
-      const captureIso = new Date(captureMs).toISOString();
-      const captureDate = captureIso.slice(0, 10);
-      enqueueAttendance({
-        userId: authUserId,
-        status: "present",
-        attendanceDate: captureDate,
-        capturedAtIso: captureIso,
-        capturedAtMs: captureMs,
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        accuracy: pos.coords.accuracy,
-        distanceMeters: distMeters,
-        reason: null,
-        facilityId: selectedFacility.id,
-        facilityName: selectedFacility.name,
-      });
-      setGpsPhase("recorded");
-      setGpsMessage(
-        "No cellular data — GPS check-in queued offline. It will sync automatically when connectivity returns."
-      );
-      setShowWelcome(true);
-      onToast(
-        "info",
-        "Attendance queued offline. It will auto-sync when connectivity returns."
-      );
-      return true;
-    };
-
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      queuePresentOffline(pos);
-      return;
-    }
-
-    setGpsPhase("verifying");
-    setGpsMessage(
-      `Verifying coordinates within ${selectedFacility.geofence_radius}m of ${selectedFacility.name}...`
-    );
-
-    const { error: rpcErr } = await sb.rpc("submit_attendance", {
-      p_status: "present",
-      p_latitude: pos.coords.latitude,
-      p_longitude: pos.coords.longitude,
-      p_accuracy: pos.coords.accuracy,
-      p_timestamp_ms: pos.timestamp,
-      p_reason: null,
-    });
-
-    let successMsg = "Attendance recorded.";
-    if (rpcErr) {
-      if (isLikelyNetworkError(rpcErr)) {
-        queuePresentOffline(pos);
-        return;
-      }
-
-      const rpcMsg = (rpcErr.message ?? "").toLowerCase();
-      const missingRpc =
-        rpcMsg.includes("could not find the function") ||
-        rpcMsg.includes("does not exist") ||
-        rpcErr.code === "PGRST202" ||
-        rpcErr.code === "42883";
-
-      if (!missingRpc) {
-        setGpsPhase("failed");
-        setGpsMessage(rpcErr.message || "Location verification failed.");
-        return;
-      }
-
-      const { data, error } = await sb.functions.invoke("submit-attendance", {
-        body: {
-          status: "present",
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-          timestamp: pos.timestamp,
-        },
-      });
-
-      if (error) {
-        if (typeof navigator !== "undefined" && !navigator.onLine) {
-          queuePresentOffline(pos);
-          return;
-        }
-        const errObj = error as {
-          name?: string;
-          message?: string;
-          context?: { json?: () => Promise<{ error?: string }> };
-        };
-        const errBody = await errObj.context?.json?.().catch(() => null);
-        const fnMsg = errBody?.error ?? errObj.message ?? "";
-        const lowerFnMsg = fnMsg.toLowerCase();
-        const isFetchErr =
-          (errObj.name ?? "").toLowerCase() === "functionsfetcherror" ||
-          lowerFnMsg.includes("failed to send a request") ||
-          lowerFnMsg.includes("edge function") ||
-          lowerFnMsg.includes("failed to fetch");
-
-        setGpsPhase("failed");
-        setGpsMessage(
-          isFetchErr
-            ? "Attendance verification SQL is not installed in Supabase yet. Have your Admin open Admin -> Copy Station SQL, run it in your Supabase SQL Editor, then retry."
-            : fnMsg || "Location verification failed. Please try again."
-        );
-        return;
-      }
-      successMsg =
-        (data as { message?: string })?.message ?? "Attendance recorded.";
-    }
-
-    setGpsPhase("verified");
-    setGpsMessage("Building perimeter confirmed. Recording attendance...");
-    await loadDashboardData();
-    setGpsPhase("recorded");
-    setGpsMessage(successMsg);
-    setShowWelcome(true);
-    onToast("success", "Attendance recorded for today.");
+    await submitPresentPosition(pos);
   };
 
   const handleAbsentSubmit = async () => {
     if (absentBusy) return;
+    const submittedReason = absentDetails.trim()
+      ? absentDetails.trim().slice(0, 200)
+      : absentReason;
+
     if (previewMode || !sb) {
       const recordedAt = new Date().toISOString();
       const previewRow: AttendanceRecord = {
@@ -650,7 +716,7 @@ export function InternDashboard({
         attendance_status: "absent",
         recorded_at: recordedAt,
         gps_verified: false,
-        absence_reason: absentReason,
+        absence_reason: submittedReason,
         administrative_notes: null,
       };
       setToday(previewRow);
@@ -663,6 +729,7 @@ export function InternDashboard({
         absent: today?.attendance_status === "absent" ? prev.absent : prev.absent + 1,
       }));
       setAbsentOpen(false);
+      setAbsentDetails("");
       setShowAbsenceWelcome(true);
       onToast("success", "Absence recorded for today.");
       return;
@@ -681,12 +748,13 @@ export function InternDashboard({
         longitude: null,
         accuracy: null,
         distanceMeters: null,
-        reason: absentReason,
+        reason: submittedReason,
         facilityId: selectedFacility?.id ?? profile.facility_id,
         facilityName: selectedFacility?.name ?? null,
       });
       setAbsentBusy(false);
       setAbsentOpen(false);
+      setAbsentDetails("");
       setShowAbsenceWelcome(true);
       onToast(
         "info",
@@ -706,7 +774,7 @@ export function InternDashboard({
       p_longitude: null,
       p_accuracy: null,
       p_timestamp_ms: null,
-      p_reason: absentReason,
+      p_reason: submittedReason,
     });
 
     if (rpcErr) {
@@ -729,7 +797,7 @@ export function InternDashboard({
       }
 
       const { error } = await sb.functions.invoke("submit-attendance", {
-        body: { status: "absent", reason: absentReason },
+        body: { status: "absent", reason: submittedReason },
       });
       setAbsentBusy(false);
 
@@ -764,6 +832,7 @@ export function InternDashboard({
     }
 
     setAbsentOpen(false);
+    setAbsentDetails("");
     await loadDashboardData();
     setShowAbsenceWelcome(true);
     onToast("success", "Absence recorded for today.");
@@ -787,30 +856,6 @@ export function InternDashboard({
     }
   };
 
-  const windowState = getWindowState(now, attendanceWindow);
-  const windowLabel = formatWindowRange(attendanceWindow);
-  const todayIso = now.toISOString().slice(0, 10);
-  const pendingToday = useMemo(
-    () => queuedItems.find((q) => q.attendanceDate === todayIso) ?? null,
-    [queuedItems, todayIso]
-  );
-  const effectiveToday: AttendanceRecord | null = useMemo(() => {
-    if (today) return today;
-    if (!pendingToday) return null;
-    return {
-      id: `queued-${pendingToday.id}`,
-      attendance_date: pendingToday.attendanceDate,
-      attendance_status: pendingToday.status,
-      recorded_at: pendingToday.capturedAtIso,
-      gps_verified: pendingToday.status === "present",
-      absence_reason: pendingToday.reason,
-      administrative_notes:
-        pendingToday.lastError ||
-        "Queued offline — auto-syncs when connection returns",
-    };
-  }, [pendingToday, today]);
-  const isTodayQueued = !today && Boolean(pendingToday);
-
   const visibleRecent = useMemo(() => {
     if (!pendingToday || recentRows.some((r) => r.attendance_date === todayIso)) {
       return recentRows.slice(0, 5);
@@ -828,7 +873,6 @@ export function InternDashboard({
   }, [pendingToday, recentRows, todayIso]);
 
   const currentStreak = useMemo(() => computeStreak(recentRows), [recentRows]);
-  const canSubmitToday = !effectiveToday && (windowState.phase === "open" || previewMode);
   const holidayParts = nextHoliday
     ? getHolidayBadgeParts(nextHoliday.holiday_date)
     : null;
@@ -854,46 +898,47 @@ export function InternDashboard({
     <div className="ecg-sample-home">
       <section className="ecg-hero-stage" aria-label="ECG daily attendance overview">
         <div className="ecg-hero-content">
-
-          {/* 3 Interactive ECG Feature Chips (matching sample selector strip) */}
-          <div
-            className="ecg-chip-row"
-            role="tablist"
-            aria-label="ECG home spotlight modes"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "checkin"}
-              className={`ecg-mode-chip ${activeTab === "checkin" ? "is-gold" : ""}`}
-              onClick={() => setActiveTab("checkin")}
+          {/* Clean Horizontal Mode Tabs */}
+          <div className="ecg-mode-tabs-wrap">
+            <div
+              className="ecg-mode-tabs"
+              role="tablist"
+              aria-label="ECG home views"
             >
-              <span>Check-In</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "checkin"}
+                className={`ecg-mode-tab ${activeTab === "checkin" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("checkin")}
+              >
+                <span>Check-In</span>
+              </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "station"}
-              className={`ecg-mode-chip ${activeTab === "station" ? "is-gold" : ""}`}
-              onClick={() => setActiveTab("station")}
-            >
-              <ShieldCheckIcon />
-              <span>GPS Station</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "station"}
+                className={`ecg-mode-tab ${activeTab === "station" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("station")}
+              >
+                <ShieldCheckIcon />
+                <span>GPS Station</span>
+              </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "window"}
-              className={`ecg-mode-chip ${activeTab === "window" ? "is-gold" : ""}`}
-              onClick={() => setActiveTab("window")}
-            >
-              <span>Duty Window</span>
-            </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "window"}
+                className={`ecg-mode-tab ${activeTab === "window" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("window")}
+              >
+                <span>Duty Window</span>
+              </button>
+            </div>
           </div>
 
-          {/* Featured ECG Photo Card (matching sample spotlight photo card) */}
+          {/* Crisp Framed Operational Panel */}
           <div className="ecg-spotlight-card">
             <img
               className="ecg-spotlight-photo"
@@ -925,9 +970,25 @@ export function InternDashboard({
                     </p>
                   </div>
 
+                  {todayHoliday && (
+                    <div className="ecg-holiday-wish-bar" role="status">
+                      <div className="ecg-holiday-wish-copy">
+                        <strong>Happy {todayHoliday.name}!</strong>
+                        <span>{buildHolidayWishCopy(todayHoliday).message}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="ecg-holiday-wish-link"
+                        onClick={() => navigate("/alerts")}
+                      >
+                        View alerts
+                      </button>
+                    </div>
+                  )}
+
                   {effectiveToday ? (
                     <div
-                      className={`ecg-spotlight-recorded ${isTodayQueued ? "is-queued" : ""}`}
+                      className={`ecg-spotlight-recorded ecg-recorded-reveal ${isTodayQueued ? "is-queued" : ""}`}
                       role="status"
                     >
                       {isTodayQueued ? <CloudSyncIcon /> : <CheckAnimatedIcon />}
@@ -944,7 +1005,7 @@ export function InternDashboard({
                             effectiveToday.attendance_status === "absent")
                         }
                       />
-                      <span className="mono">
+                      <span className="mono tabular">
                         {fmtTimeAmPm(effectiveToday.recorded_at)}
                       </span>
                       {isTodayQueued && (
@@ -1003,7 +1064,7 @@ export function InternDashboard({
 
                   {gpsPhase !== "idle" && (
                     <div
-                      className="ecg-gps-toast"
+                      className={`ecg-gps-toast ${gpsPhase === "recorded" || gpsPhase === "verified" ? "ecg-recorded-reveal" : ""}`}
                       role="status"
                       aria-live="polite"
                     >
@@ -1125,56 +1186,62 @@ export function InternDashboard({
             </div>
           </div>
 
-          {/* 4 KPI Counters */}
-          <div className="ecg-hero-stats" aria-label="Monthly attendance metrics">
-            <div className="ecg-stat-cell">
-              <span className="ecg-stat-num mono tabular">
-                {monthSummary.present}
-              </span>
-              <span className="ecg-stat-label">Days present</span>
-            </div>
-            <div className="ecg-stat-cell">
-              <span className="ecg-stat-num mono tabular">
-                {monthSummary.absent}
-              </span>
-              <span className="ecg-stat-label">Days absent</span>
-            </div>
-            <div className="ecg-stat-cell">
-              <span className="ecg-stat-num mono tabular">
-                {currentStreak}d
-              </span>
-              <span className="ecg-stat-label">Streak</span>
-            </div>
-            <div className="ecg-stat-cell">
-              <span className="ecg-stat-num mono tabular">
-                {facilities.length}
-              </span>
-              <span className="ecg-stat-label">ECG stations</span>
+          {/* Unified 4-Column Hairline KPI Bar */}
+          <div className="subpage-kpi-card" aria-label="Monthly attendance metrics">
+            <div className="subpage-kpi-grid is-4">
+              <div className="subpage-kpi-cell">
+                <span className="subpage-kpi-label">Days Present</span>
+                <strong className="subpage-kpi-value mono tabular is-ok">
+                  {monthSummary.present}
+                </strong>
+                <span className="subpage-kpi-meta">This month</span>
+              </div>
+              <div className="subpage-kpi-cell">
+                <span className="subpage-kpi-label">Days Absent</span>
+                <strong className="subpage-kpi-value mono tabular is-err">
+                  {monthSummary.absent}
+                </strong>
+                <span className="subpage-kpi-meta">Recorded absences</span>
+              </div>
+              <div className="subpage-kpi-cell">
+                <span className="subpage-kpi-label">Current Streak</span>
+                <strong className="subpage-kpi-value mono tabular">
+                  {currentStreak}d
+                </strong>
+                <span className="subpage-kpi-meta">Consecutive days</span>
+              </div>
+              <div className="subpage-kpi-cell">
+                <span className="subpage-kpi-label">ECG Stations</span>
+                <strong className="subpage-kpi-value mono tabular is-info">
+                  {facilities.length}
+                </strong>
+                <span className="subpage-kpi-meta">Active geofences</span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Lower Schedule & Recent Activity Cards */}
+      {/* Lower Schedule & Recent Activity Panels */}
       <section className="ecg-lower-canvas" aria-label="ECG schedule and activity">
         <div className="ecg-lower-grid">
-          <div className="ecg-lower-stack">
-            <article className="ecg-ivory-card">
+          <article className="ecg-panel ecg-panel-divided">
+            <div className="ecg-panel-block">
               <button
                 type="button"
-                className="ecg-guide-trigger"
+                className="ecg-guide-row-btn"
                 aria-expanded={guideOpen}
                 onClick={() => setGuideOpen((prev) => !prev)}
               >
-                <span className="ecg-ivory-icon-box" aria-hidden="true">
-                  <InfoCircleIcon />
-                </span>
-                <div className="ecg-ivory-card-copy">
+                <div className="ecg-panel-copy">
                   <h2>How attendance check-in works</h2>
                   <p>
                     Daily check-in guide and the {windowLabel} window
                   </p>
                 </div>
+                <span className="ecg-row-action-text">
+                  {guideOpen ? "Hide" : "Read guide"}
+                </span>
               </button>
 
               {guideOpen && (
@@ -1189,22 +1256,19 @@ export function InternDashboard({
                   </li>
                   <li>
                     Review verified records, holiday exemptions, and alerts in
-                    your bottom or top navigation.
+                    your navigation menu.
                   </li>
                 </ol>
               )}
-            </article>
+            </div>
 
-            {/* Upcoming Statutory Holiday Card */}
             {nextHoliday && holidayParts && (
-              <Link to="/holidays" className="ecg-ivory-card ecg-holiday-tile">
-                <div className="ecg-ivory-date-box" aria-hidden="true">
-                  <span className="ecg-ivory-day mono">
-                    {holidayParts.day}
-                  </span>
-                  <span className="ecg-ivory-mon">{holidayParts.month}</span>
+              <Link to="/holidays" className="ecg-panel-block ecg-holiday-row-link">
+                <div className="ecg-date-col mono tabular" aria-hidden="true">
+                  <strong>{holidayParts.day}</strong>
+                  <span>{holidayParts.month}</span>
                 </div>
-                <div className="ecg-ivory-card-copy">
+                <div className="ecg-panel-copy">
                   <h2>{nextHoliday.name}</h2>
                   <p>
                     {fmtShortDate(nextHoliday.holiday_date)} ·{" "}
@@ -1213,15 +1277,15 @@ export function InternDashboard({
                       : "Attendance exempt"}
                   </p>
                 </div>
-                <span className="ecg-ivory-arrow" aria-hidden="true">
+                <span className="ecg-row-arrow" aria-hidden="true">
                   <ArrowRightIcon />
                 </span>
               </Link>
             )}
-          </div>
+          </article>
 
-          {/* Recent Attendance Activity Card */}
-          <article className="ecg-ivory-card ecg-recent-panel">
+          {/* Recent Attendance Ledger Panel */}
+          <article className="ecg-panel ecg-recent-panel">
             <div className="home-recent-head">
               <h2>Recent Attendance</h2>
               <Link to="/history" className="exec-view-link">
@@ -1247,7 +1311,7 @@ export function InternDashboard({
                         }
                       />
                     </span>
-                    <span className="home-recent-meta mono">
+                    <span className="home-recent-meta mono tabular">
                       {row.attendance_status === "excused" &&
                       (row.administrative_notes || row.absence_reason)
                         ? row.administrative_notes || row.absence_reason
@@ -1271,7 +1335,11 @@ export function InternDashboard({
       <Modal
         open={absentOpen}
         title="Confirm Absence"
-        onClose={() => !absentBusy && setAbsentOpen(false)}
+        onClose={() => {
+          if (!absentBusy) {
+            setAbsentOpen(false);
+          }
+        }}
       >
         <p className="muted" style={{ marginBottom: 16 }}>
           Confirm that you will not be checking in at{" "}
@@ -1279,7 +1347,7 @@ export function InternDashboard({
         </p>
         <div className="field-group">
           <label className="field-label" htmlFor="absence-reason">
-            Reason (optional)
+            Category
           </label>
           <select
             id="absence-reason"
@@ -1299,6 +1367,13 @@ export function InternDashboard({
             ))}
           </select>
         </div>
+
+        <VoiceAbsenceField
+          value={absentDetails}
+          onChange={setAbsentDetails}
+          disabled={absentBusy}
+        />
+
         <div className="btn-row" style={{ marginTop: 20 }}>
           <button
             type="button"

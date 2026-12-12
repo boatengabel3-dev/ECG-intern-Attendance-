@@ -55,6 +55,8 @@ export type AttendanceStatus =
 
 export type AttendanceRecord = {
   id?: string;
+  intern_id?: string;
+  facility_id?: string | null;
   attendance_date: string;
   attendance_status: AttendanceStatus | string;
   recorded_at: string;
@@ -77,9 +79,11 @@ export type Holiday = {
 
 export type NotificationItem = {
   id: string;
+  intern_id?: string;
   title: string;
   message: string;
   notification_type?: string;
+  dedupe_key?: string | null;
   created_at?: string;
 };
 

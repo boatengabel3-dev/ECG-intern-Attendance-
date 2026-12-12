@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import historyArchivePhotoUrl from "../assets/images/attendance_history_archive_1797026951059.jpg";
+import historyDatabasePhotoUrl from "../assets/images/attendance_database_servers_1797027227454.jpg";
 import {
   OFFLINE_QUEUE_EVENT,
   OFFLINE_SYNCED_EVENT,
@@ -9,7 +9,13 @@ import {
 } from "../offlineQueue";
 import { sb } from "../supabase";
 import type { AttendanceRecord } from "../types";
-import { CalendarEmptyIcon } from "./Icons";
+import {
+  CalendarEmptyIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  SearchIcon,
+} from "./Icons";
 import { SkeletonTable, StatusBadge } from "./MotionPrimitives";
 
 const fmtTime = (s: string) =>
@@ -31,11 +37,26 @@ const fmtReadableDate = (iso: string) =>
 
 const FILTERS = ["all", "present", "late", "absent", "excused"] as const;
 
+function shiftMonth(ym: string, delta: number): string {
+  const year = Number(ym.slice(0, 4));
+  const mon = Number(ym.slice(5, 7));
+  if (!year || !mon) return ym;
+  const d = new Date(Date.UTC(year, mon - 1 + delta, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+function csvCell(val: string): string {
+  const safe = val.replace(/"/g, '""');
+  return `"${safe}"`;
+}
+
 export function HistoryView({ previewMode = false }: { previewMode?: boolean }) {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const currentMonth = useMemo(() => new Date().toISOString().slice(0, 7), []);
+  const [month, setMonth] = useState(currentMonth);
   const [rows, setRows] = useState<AttendanceRecord[]>([]);
   const [loading, setLoading] = useState(!previewMode);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("all");
+  const [search, setSearch] = useState("");
   const [filtering, setFiltering] = useState(false);
   const [queuedItems, setQueuedItems] = useState(() => loadAttendanceQueue());
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -79,7 +100,7 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
         saveCachedHistory(month, list);
       }
     } catch {
-      // Keep cached records when network is unavailable
+      // Retain cached records when offline
     } finally {
       setLoading(false);
     }
@@ -131,7 +152,7 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
     setTimeout(() => {
       setFilter(next);
       setFiltering(false);
-    }, 150);
+    }, 140);
   };
 
   const monthHeading = useMemo(() => {
@@ -155,71 +176,227 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
     [mergedRows]
   );
 
+  const totalDays = mergedRows.length;
+  const attendedCount = counts.present + counts.late;
+  const attendancePct =
+    totalDays > 0 ? Math.round((attendedCount / totalDays) * 100) : 0;
+
   const filteredRows = useMemo(() => {
-    if (filter === "all") return mergedRows;
-    return mergedRows.filter((r) => r.attendance_status === filter);
-  }, [mergedRows, filter]);
+    const q = search.trim().toLowerCase();
+    return mergedRows.filter((r) => {
+      if (filter !== "all" && r.attendance_status !== filter) return false;
+      if (!q) return true;
+      const readable = fmtReadableDate(r.attendance_date).toLowerCase();
+      const status = (r.attendance_status ?? "").toLowerCase();
+      const note = (r.administrative_notes || r.absence_reason || "").toLowerCase();
+      const ver = r.id?.startsWith("queued-")
+        ? "offline queued"
+        : r.gps_verified
+          ? "gps verified"
+          : "administrative";
+      return (
+        readable.includes(q) ||
+        r.attendance_date.includes(q) ||
+        status.includes(q) ||
+        note.includes(q) ||
+        ver.includes(q)
+      );
+    });
+  }, [mergedRows, filter, search]);
+
+  const handleExportCsv = () => {
+    const header = ["Date", "Status", "Recorded Time", "Verification", "Remarks"];
+    const lines = filteredRows.map((r) => {
+      const isQueued = r.id?.startsWith("queued-");
+      const verification = isQueued
+        ? "Offline Queued"
+        : r.gps_verified
+          ? "GPS Verified"
+          : "Administrative";
+      const remarks = r.administrative_notes || r.absence_reason || "";
+      return [
+        csvCell(r.attendance_date),
+        csvCell(r.attendance_status),
+        csvCell(fmtTime(r.recorded_at)),
+        csvCell(verification),
+        csvCell(remarks),
+      ].join(",");
+    });
+    const csv = [header.map(csvCell).join(","), ...lines].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ecg-attendance-${month}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const pendingSyncCount = useMemo(
+    () => mergedRows.filter((r) => r.id?.startsWith("queued-")).length,
+    [mergedRows]
+  );
 
   return (
     <div className="dash-stagger formal-page-stack">
-      {/* Formal Subpage Banner */}
-      <section className="formal-sub-banner" aria-label="Attendance ledger header">
-        <div className="formal-sub-banner-copy">
-          <p className="formal-kicker">Attendance</p>
-          <h1 key={monthHeading} className="status-transition-box">
-            {monthHeading}
-          </h1>
-          <p className="muted" style={{ margin: 0 }}>
-            Daily check-in records and monthly totals
-          </p>
+      {/* Split Editorial Subpage Hero */}
+      <section className="subpage-hero-card" aria-label="Attendance ledger header">
+        <div className="subpage-hero-copy">
+          <div>
+            <p className="formal-kicker">Attendance Archive</p>
+            <h1 key={monthHeading} className="subpage-hero-title status-transition-box">
+              {monthHeading}
+            </h1>
+            <p className="subpage-hero-sub">
+              Verified daily timestamps, station GPS logs, and monthly totals
+              {pendingSyncCount > 0 && (
+                <>
+                  {" · "}
+                  <span className="mono">{pendingSyncCount} pending sync</span>
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="subpage-hero-controls">
+            <div className="month-stepper-group" aria-label="Reporting month selector">
+              <button
+                type="button"
+                className="month-step-btn"
+                aria-label="Previous month"
+                onClick={() => setMonth((m) => shiftMonth(m, -1))}
+              >
+                <ChevronLeftIcon />
+              </button>
+              <input
+                id="history-month"
+                type="month"
+                aria-label="Reporting month"
+                className="month-step-input mono"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
+              />
+              <button
+                type="button"
+                className="month-step-btn"
+                aria-label="Next month"
+                onClick={() => setMonth((m) => shiftMonth(m, 1))}
+              >
+                <ChevronRightIcon />
+              </button>
+            </div>
+
+            {month !== currentMonth && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => setMonth(currentMonth)}
+              >
+                Current Month
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact"
+              disabled={filteredRows.length === 0}
+              onClick={handleExportCsv}
+            >
+              <DownloadIcon />
+              <span>Export CSV</span>
+            </button>
+          </div>
         </div>
 
-        <div className="formal-sub-banner-right">
-          <div className="formal-month-picker">
-            <label className="field-label" htmlFor="history-month">
-              Reporting Month
-            </label>
-            <input
-              id="history-month"
-              type="month"
-              className="input-control"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-            />
-          </div>
-          <div className="formal-banner-thumb" aria-hidden="true">
-            <img
-              src={historyArchivePhotoUrl}
-              alt="Archival attendance roll call ledgers, desk clock, and historical engineering blueprints"
-              referrerPolicy="no-referrer"
-            />
+        <div className="subpage-hero-media">
+          <img
+            src={historyDatabasePhotoUrl}
+            alt="Enterprise attendance database servers and structured network racks"
+            referrerPolicy="no-referrer"
+          />
+          <div className="subpage-hero-scrim" aria-hidden="true" />
+          <div className="subpage-hero-caption">
+            <span className="subpage-caption-kicker">Database Records</span>
+            <strong>Synced Attendance Ledger</strong>
+            <span className="mono tabular">Africa/Accra · GMT</span>
           </div>
         </div>
       </section>
 
-      {/* Formal 4-Column Monthly Summary */}
-      <section className="formal-summary-4" aria-label="Monthly status breakdown">
-        <div className="stat-card">
-          <div className="stat-label">Present</div>
-          <div className="stat-value">{counts.present}</div>
+      {/* Unified 4-Column Summary Strip */}
+      <section className="subpage-kpi-card" aria-label="Monthly status breakdown">
+        <div className="subpage-kpi-grid is-4">
+          <div className="subpage-kpi-cell">
+            <span className="subpage-kpi-label">Present</span>
+            <strong className="subpage-kpi-value mono tabular is-ok">
+              {counts.present}
+            </strong>
+            <span className="subpage-kpi-meta mono tabular">
+              {totalDays ? `${Math.round((counts.present / totalDays) * 100)}% of logged` : "0% of logged"}
+            </span>
+          </div>
+          <div className="subpage-kpi-cell">
+            <span className="subpage-kpi-label">Late</span>
+            <strong className="subpage-kpi-value mono tabular is-warn">
+              {counts.late}
+            </strong>
+            <span className="subpage-kpi-meta mono tabular">
+              {totalDays ? `${Math.round((counts.late / totalDays) * 100)}% of logged` : "0% of logged"}
+            </span>
+          </div>
+          <div className="subpage-kpi-cell">
+            <span className="subpage-kpi-label">Absent</span>
+            <strong className="subpage-kpi-value mono tabular is-err">
+              {counts.absent}
+            </strong>
+            <span className="subpage-kpi-meta mono tabular">
+              {totalDays ? `${Math.round((counts.absent / totalDays) * 100)}% of logged` : "0% of logged"}
+            </span>
+          </div>
+          <div className="subpage-kpi-cell">
+            <span className="subpage-kpi-label">Excused</span>
+            <strong className="subpage-kpi-value mono tabular is-info">
+              {counts.excused}
+            </strong>
+            <span className="subpage-kpi-meta mono tabular">
+              {totalDays ? `${attendancePct}% on-duty rate` : "No entries"}
+            </span>
+          </div>
         </div>
-        <div className="stat-card">
-          <div className="stat-label">Late</div>
-          <div className="stat-value">{counts.late}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Absent</div>
-          <div className="stat-value">{counts.absent}</div>
-        </div>
-        <div className="stat-card">
-          <div className="stat-label">Excused</div>
-          <div className="stat-value">{counts.excused}</div>
-        </div>
+
+        {totalDays > 0 && (
+          <div className="subpage-ratio-bar" aria-hidden="true">
+            {counts.present > 0 && (
+              <span
+                className="is-ok"
+                style={{ width: `${(counts.present / totalDays) * 100}%` }}
+              />
+            )}
+            {counts.late > 0 && (
+              <span
+                className="is-warn"
+                style={{ width: `${(counts.late / totalDays) * 100}%` }}
+              />
+            )}
+            {counts.excused > 0 && (
+              <span
+                className="is-info"
+                style={{ width: `${(counts.excused / totalDays) * 100}%` }}
+              />
+            )}
+            {counts.absent > 0 && (
+              <span
+                className="is-err"
+                style={{ width: `${(counts.absent / totalDays) * 100}%` }}
+              />
+            )}
+          </div>
+        )}
       </section>
 
-      {/* Ledger Card */}
-      <section className="card" style={{ marginBottom: 0 }}>
-        <div className="toolbar">
+      {/* Ledger Surface */}
+      <section className="card ledger-card" style={{ marginBottom: 0 }}>
+        <div className="ledger-toolbar">
           <div className="segmented-bar" role="tablist" aria-label="Status filter">
             {FILTERS.map((f) => (
               <button
@@ -234,16 +411,29 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
               </button>
             ))}
           </div>
-          <span className="muted mono">
-            {filteredRows.length} {filteredRows.length === 1 ? "record" : "records"}
-          </span>
+
+          <div className="ledger-toolbar-right">
+            <label className="search-input-wrap" aria-label="Search attendance records">
+              <SearchIcon />
+              <input
+                type="search"
+                className="search-input-field"
+                placeholder="Search date or remarks..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <span className="muted mono tabular ledger-count">
+              {filteredRows.length} {filteredRows.length === 1 ? "record" : "records"}
+            </span>
+          </div>
         </div>
 
         {loading ? (
           <SkeletonTable rows={5} />
         ) : filteredRows.length ? (
           <>
-            {/* Desktop Table */}
+            {/* Desktop High-Density Table */}
             <div
               className={`table-scroll table-fade rows-enter desktop-only-table ${
                 filtering ? "is-updating" : ""
@@ -277,15 +467,15 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
                             }
                           />
                         </td>
-                        <td className="mono">{fmtTime(r.recorded_at)}</td>
-                        <td>
+                        <td className="mono tabular">{fmtTime(r.recorded_at)}</td>
+                        <td className={isQueued ? "ledger-ver-queued" : ""}>
                           {isQueued
                             ? "Offline Queued"
                             : r.gps_verified
                               ? "GPS Verified"
                               : "Administrative"}
                         </td>
-                        <td className="muted">
+                        <td className="muted ledger-remarks-cell">
                           {r.administrative_notes || r.absence_reason || "—"}
                         </td>
                       </tr>
@@ -295,16 +485,16 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
               </table>
             </div>
 
-            {/* Mobile Stacked Cards */}
+            {/* Mobile Hairline List */}
             <div
-              className={`mobile-record-list table-fade ${
+              className={`mobile-ledger-list table-fade ${
                 filtering ? "is-updating" : ""
               }`}
             >
               {filteredRows.map((r) => {
                 const isQueued = r.id?.startsWith("queued-");
                 return (
-                  <article key={r.attendance_date} className="mobile-record-card">
+                  <article key={r.attendance_date} className="mobile-ledger-row">
                     <div className="mobile-record-top">
                       <span className="mobile-record-date">
                         {fmtReadableDate(r.attendance_date)}
@@ -319,9 +509,9 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
                       />
                     </div>
                     <div className="mobile-record-meta">
-                      <span className="mono">{fmtTime(r.recorded_at)}</span>
-                      <span>·</span>
-                      <span>
+                      <span className="mono tabular">{fmtTime(r.recorded_at)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className={isQueued ? "ledger-ver-queued" : ""}>
                         {isQueued
                           ? "Offline Queued"
                           : r.gps_verified
@@ -343,11 +533,31 @@ export function HistoryView({ previewMode = false }: { previewMode?: boolean }) 
           <div className="empty-state">
             <CalendarEmptyIcon />
             <h2 style={{ marginBottom: 6 }}>No attendance records found</h2>
-            <p className="muted" style={{ maxWidth: 420, margin: "0 auto" }}>
-              {filter === "all"
+            <p className="muted" style={{ maxWidth: 420, margin: "0 auto 16px" }}>
+              {filter === "all" && !search.trim()
                 ? `No submissions were recorded for ${monthHeading}.`
-                : `No "${filter}" entries match the current filter for ${monthHeading}.`}
+                : `No entries match your current filter or search in ${monthHeading}.`}
             </p>
+            {(filter !== "all" || search.trim()) ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => {
+                  setFilter("all");
+                  setSearch("");
+                }}
+              >
+                Reset Filters
+              </button>
+            ) : month !== currentMonth ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={() => setMonth(currentMonth)}
+              >
+                Jump to Current Month
+              </button>
+            ) : null}
           </div>
         )}
       </section>

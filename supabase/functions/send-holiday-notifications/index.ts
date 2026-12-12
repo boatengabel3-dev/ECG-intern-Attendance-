@@ -41,9 +41,9 @@ Deno.serve(async (req) => {
               ? "Attendance is not required."
               : "Attendance is still required, so please check your internship schedule."
           }`
-        : `Happy ${h.name} from ECG Intern Attendance. We wish you a safe, peaceful and enjoyable day.${
-            off ? "" : " Please remember to record your attendance."
-          }`);
+        : off
+          ? `Wishing all ECG interns a joyful, safe, and restful ${h.name}. Attendance is exempt today—enjoy your holiday!`
+          : `Happy ${h.name} from Electricity Company of Ghana! Wishing all interns a wonderful celebration. Please remember to mark your attendance on schedule.`);
 
     for (const i of interns ?? []) {
       const pref = (

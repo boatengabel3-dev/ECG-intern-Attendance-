@@ -36,6 +36,15 @@ import {
   saveCachedProfile,
   syncAttendanceQueue,
 } from "./offlineQueue";
+import {
+  NOTIFICATIONS_UPDATED_EVENT,
+  buildHolidayWishCopy,
+  fetchMergedNotifications,
+  getGhanaTodayIso,
+  hasShownHolidayToast,
+  markHolidayToastShown,
+  syncTodayHolidayAutoAlerts,
+} from "./holidayAlerts";
 import { isSupabaseConfigured, sb } from "./supabase";
 import { useTheme, type ThemeMode } from "./theme";
 import type { Profile, ToastMessage } from "./types";
@@ -123,14 +132,56 @@ function AuthenticatedShell({
   }, [profile.facility_id]);
 
   useEffect(() => {
-    if (!sb) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
-    sb.from("notifications")
-      .select("id", { count: "exact", head: true })
-      .then((res) => {
-        if (typeof res.count === "number") setAlertCount(res.count);
+    let active = true;
+
+    const refreshHolidayAlerts = async () => {
+      try {
+        if (!previewMode) {
+          await syncTodayHolidayAutoAlerts(sb, profile);
+        }
+        const { items, todayHolidays } = await fetchMergedNotifications(
+          sb,
+          profile
+        );
+        if (!active) return;
+        setAlertCount(items.length);
+
+        const todayIso = getGhanaTodayIso();
+        for (const holiday of todayHolidays) {
+          if (!hasShownHolidayToast(profile.id, holiday.id, todayIso)) {
+            const { title, message } = buildHolidayWishCopy(holiday);
+            pushToast("info", `${title} ${message}`);
+            markHolidayToastShown(profile.id, holiday.id, todayIso);
+          }
+        }
+      } catch {
+        // Keep current count if temporary failure occurs
+      }
+    };
+
+    void refreshHolidayAlerts();
+
+    const onUpdated = () => {
+      void fetchMergedNotifications(sb, profile).then(({ items }) => {
+        if (active) setAlertCount(items.length);
       });
-  }, []);
+    };
+    const onOnline = () => {
+      void refreshHolidayAlerts();
+    };
+    const interval = setInterval(() => {
+      void refreshHolidayAlerts();
+    }, 60_000);
+
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
+    window.addEventListener("online", onOnline);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [previewMode, profile, pushToast]);
 
   useEffect(() => {
     if (!sb || previewMode) return;
@@ -223,6 +274,7 @@ function AuthenticatedShell({
                 path="/alerts"
                 element={
                   <NotificationsView
+                    profile={profile}
                     previewMode={previewMode}
                     onCountChange={setAlertCount}
                   />

@@ -321,14 +321,14 @@ export function SubpageHeader({
 
             <div className="ecg-subpage-status-row">
               {facilityName ? (
-                <div className="ecg-subpage-status-pill is-assigned">
+                <div className="ecg-subpage-station-line">
                   <BuildingIcon />
                   <span>{facilityName}</span>
                 </div>
               ) : (
                 <button
                   type="button"
-                  className="ecg-subpage-status-pill is-pending"
+                  className="ecg-subpage-station-pending"
                   onClick={() => navigate(isAdmin ? "/admin" : "/")}
                 >
                   <AlertTriangleIcon />

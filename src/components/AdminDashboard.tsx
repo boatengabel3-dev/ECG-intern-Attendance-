@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sb } from "../supabase";
-import type { AttendanceRecord, Facility, InternRosterItem } from "../types";
+import type { AttendanceRecord, Facility, Holiday, InternRosterItem } from "../types";
 import {
   DEFAULT_ATTENDANCE_WINDOW,
   fetchAttendanceWindow,
@@ -9,6 +9,10 @@ import {
   loadCachedAttendanceWindow,
   saveCachedAttendanceWindow,
 } from "../attendanceWindow";
+import {
+  dispatchHolidayWishesForDate,
+  emitNotificationsUpdated,
+} from "../holidayAlerts";
 import { BuildingIcon, CalendarEmptyIcon, ClockIcon, MapPinIcon, TrashIcon } from "./Icons";
 import {
   Modal,
@@ -512,6 +516,107 @@ $$;
 
 grant execute on function public.submit_attendance(text, double precision, double precision, double precision, double precision, text, boolean) to authenticated;
 
+create or replace function public.send_holiday_wishes_for_date(
+  p_date date default (now() at time zone 'UTC')::date
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_today date := (now() at time zone 'UTC')::date;
+  v_target date := coalesce(p_date, v_today);
+  v_total integer := 0;
+  v_step integer := 0;
+  h record;
+  v_title text;
+  v_msg text;
+begin
+  if auth.uid() is not null and v_target <> v_today and not public.is_admin() then
+    raise exception 'Administrator privileges required to dispatch alerts for other dates.';
+  end if;
+
+  for h in
+    select id, name, attendance_required, notification_message
+    from public.holidays
+    where holiday_date = v_target
+  loop
+    v_title := 'Happy ' || h.name || '!';
+    v_msg := nullif(trim(coalesce(h.notification_message, '')), '');
+
+    if v_msg is null then
+      if not coalesce(h.attendance_required, false) then
+        v_msg := 'Wishing all ECG interns a joyful, safe, and restful ' || h.name || '. Attendance is exempt today—enjoy your holiday!';
+      else
+        v_msg := 'Happy ' || h.name || ' from Electricity Company of Ghana! Wishing all interns a wonderful celebration. Please remember to mark your attendance on schedule.';
+      end if;
+    end if;
+
+    insert into public.notifications (intern_id, title, message, notification_type, scheduled_at, sent_at, delivery_status, dedupe_key)
+    select p.id, v_title, v_msg, 'holiday', now(), now(), 'in_app', 'hol:' || h.id::text || ':day'
+    from public.profiles p
+    left join public.notification_preferences np on np.intern_id = p.id
+    where p.role = 'intern' and p.account_status = 'active' and coalesce(np.holiday_notifications_enabled, true) = true
+    on conflict (intern_id, dedupe_key) do nothing;
+
+    get diagnostics v_step = row_count;
+    v_total := v_total + v_step;
+  end loop;
+
+  return v_total;
+end;
+$$;
+
+create or replace function public.sync_today_holiday_alerts()
+returns table (holiday_id uuid, holiday_name text, attendance_required boolean, message text, sent_count integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_today date := (now() at time zone 'UTC')::date;
+  v_sent integer := 0;
+begin
+  if auth.uid() is null then raise exception 'Authentication required.'; end if;
+  v_sent := public.send_holiday_wishes_for_date(v_today);
+  return query
+  select h.id, h.name, h.attendance_required,
+    coalesce(nullif(trim(coalesce(h.notification_message, '')), ''),
+      case when not coalesce(h.attendance_required, false) then
+        'Wishing all ECG interns a joyful, safe, and restful ' || h.name || '. Attendance is exempt today—enjoy your holiday!'
+      else
+        'Happy ' || h.name || ' from Electricity Company of Ghana! Wishing all interns a wonderful celebration. Please remember to mark your attendance on schedule.'
+      end
+    ) as message,
+    v_sent
+  from public.holidays h where h.holiday_date = v_today order by h.name;
+end;
+$$;
+
+create or replace function public.trg_fn_holiday_auto_wish()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.holiday_date = (now() at time zone 'UTC')::date then
+    perform public.send_holiday_wishes_for_date(new.holiday_date);
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_holiday_auto_wish on public.holidays;
+create trigger trg_holiday_auto_wish
+after insert or update of holiday_date, name, notification_message, attendance_required
+on public.holidays
+for each row execute function public.trg_fn_holiday_auto_wish();
+
+grant execute on function public.send_holiday_wishes_for_date(date) to authenticated;
+grant execute on function public.sync_today_holiday_alerts() to authenticated;
+
 notify pgrst, 'reload schema';`;
 
 const APPROVED_STATION_SEEDS = [
@@ -617,6 +722,9 @@ export function AdminDashboard({
 
   const [loading, setLoading] = useState(!previewMode);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "present" | "late" | "absent" | "excused"
+  >("all");
   const [exportBusy, setExportBusy] = useState(false);
 
   // Track chart animation once per data-date retrieval (never re-animates on search typing)
@@ -649,7 +757,10 @@ export function AdminDashboard({
   const [holidayName, setHolidayName] = useState("");
   const [holidayDate, setHolidayDate] = useState(date);
   const [holidayReq, setHolidayReq] = useState(false);
+  const [holidayMessage, setHolidayMessage] = useState("");
   const [holidayBusy, setHolidayBusy] = useState(false);
+  const [dateHolidays, setDateHolidays] = useState<Holiday[]>([]);
+  const [holidayWishBusy, setHolidayWishBusy] = useState(false);
 
   // Add station modal state
   const [stationModalOpen, setStationModalOpen] = useState(false);
@@ -676,11 +787,11 @@ export function AdminDashboard({
 
     setLoading(true);
     setStationError(null);
-    const [recordsRes, internsRes, facRes] = await Promise.all([
+    const [recordsRes, internsRes, facRes, holRes] = await Promise.all([
       sb
         .from("attendance_records")
         .select(
-          "id,attendance_date,attendance_status,recorded_at,gps_verified,administrative_notes,profiles(intern_id,full_name)"
+          "id,intern_id,facility_id,attendance_date,attendance_status,recorded_at,gps_verified,administrative_notes,profiles(intern_id,full_name)"
         )
         .eq("attendance_date", date),
       sb
@@ -692,6 +803,13 @@ export function AdminDashboard({
         .from("facilities")
         .select("id,name,address,geofence_radius,status")
         .eq("status", "active")
+        .order("name"),
+      sb
+        .from("holidays")
+        .select(
+          "id,holiday_date,name,description,holiday_type,is_confirmed,attendance_required,notification_message"
+        )
+        .eq("holiday_date", date)
         .order("name"),
     ]);
 
@@ -713,6 +831,7 @@ export function AdminDashboard({
     setInterns(internList);
     setTotalInterns(internList.length);
     setFacilities(facList);
+    setDateHolidays((holRes.data as Holiday[] | null) ?? []);
     if (facList.length > 0) {
       setBulkFacilityId((prev) => {
         if (facList.some((f) => f.id === prev)) return prev;
@@ -760,15 +879,81 @@ export function AdminDashboard({
     ? Math.round(((presentCount + lateCount) / totalInterns) * 100)
     : 0;
 
+  const internsById = useMemo(
+    () => new Map(interns.map((item) => [item.id, item])),
+    [interns]
+  );
+
+  const facilitiesById = useMemo(
+    () => new Map(facilities.map((fac) => [fac.id, fac])),
+    [facilities]
+  );
+
+  const getRecordName = useCallback(
+    (r: AttendanceRecord) => {
+      const joined = r.profiles?.full_name?.trim();
+      if (joined) return joined;
+      if (r.intern_id) {
+        const match = internsById.get(r.intern_id);
+        if (match?.full_name?.trim()) return match.full_name.trim();
+        if (match?.email) return match.email;
+      }
+      return "Intern";
+    },
+    [internsById]
+  );
+
+  const getRecordInternId = useCallback(
+    (r: AttendanceRecord) => {
+      const joined = r.profiles?.intern_id?.trim();
+      if (joined) return joined;
+      if (r.intern_id) {
+        const match = internsById.get(r.intern_id);
+        if (match?.intern_id?.trim()) return match.intern_id.trim();
+      }
+      return "—";
+    },
+    [internsById]
+  );
+
+  const getRecordStation = useCallback(
+    (r: AttendanceRecord) => {
+      if (r.facility_id) {
+        const fac = facilitiesById.get(r.facility_id);
+        if (fac?.name) return fac.name;
+      }
+      if (r.intern_id) {
+        const intern = internsById.get(r.intern_id);
+        if (intern?.facility_id) {
+          const fac = facilitiesById.get(intern.facility_id);
+          if (fac?.name) return fac.name;
+        }
+      }
+      return null;
+    },
+    [facilitiesById, internsById]
+  );
+
+  const presentRows = useMemo(
+    () =>
+      rows
+        .filter((r) => r.attendance_status === "present")
+        .sort((a, b) => getRecordName(a).localeCompare(getRecordName(b))),
+    [getRecordName, rows]
+  );
+
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      `${r.profiles?.full_name ?? ""} ${r.profiles?.intern_id ?? ""}`
+    return rows.filter((r) => {
+      if (statusFilter !== "all" && r.attendance_status !== statusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return `${getRecordName(r)} ${getRecordInternId(r)}`
         .toLowerCase()
-        .includes(q)
-    );
-  }, [rows, search]);
+        .includes(q);
+    });
+  }, [getRecordInternId, getRecordName, rows, search, statusFilter]);
 
   const selectedBulkFacility = useMemo(
     () => facilities.find((f) => f.id === bulkFacilityId) ?? null,
@@ -1251,8 +1436,8 @@ export function AdminDashboard({
     const lines = [
       ["Intern ID", "Name", "Date", "Status", "Recorded", "GPS verified"],
       ...rows.map((r) => [
-        r.profiles?.intern_id,
-        r.profiles?.full_name,
+        getRecordInternId(r),
+        getRecordName(r),
         r.attendance_date,
         r.attendance_status,
         r.recorded_at,
@@ -1462,6 +1647,8 @@ export function AdminDashboard({
       setRows((prev) => {
         const nextRow: AttendanceRecord = {
           id: `preview-${manualInternId}-${date}`,
+          intern_id: manualInternId,
+          facility_id: internObj?.facility_id ?? bulkFacilityId ?? null,
           attendance_date: date,
           attendance_status: manualStatus,
           recorded_at: nextRecordedAt,
@@ -1534,6 +1721,28 @@ export function AdminDashboard({
     onToast("success", "Intern attendance status & time updated.");
   };
 
+  const handleSendHolidayWishesNow = async () => {
+    if (holidayWishBusy || !dateHolidays.length) return;
+    if (previewMode || !sb) {
+      onToast("info", "Holiday wishes require an active Supabase connection.");
+      return;
+    }
+    setHolidayWishBusy(true);
+    const result = await dispatchHolidayWishesForDate(sb, date, dateHolidays);
+    setHolidayWishBusy(false);
+    if (result.sent > 0) {
+      onToast(
+        "success",
+        `Holiday wish alerts sent for ${dateHolidays.map((h) => h.name).join(", ")} (${result.sent} new ${result.sent === 1 ? "alert" : "alerts"}).`
+      );
+    } else {
+      onToast(
+        "info",
+        `All active interns already have today's wish alert for ${dateHolidays.map((h) => h.name).join(", ")}.`
+      );
+    }
+  };
+
   const handleAddHoliday = async () => {
     if (holidayBusy) return;
     if (!holidayName.trim() || !holidayDate) {
@@ -1547,23 +1756,57 @@ export function AdminDashboard({
       return;
     }
 
+    const cleanName = holidayName.trim();
+    const cleanMsg = holidayMessage.trim();
+
     setHolidayBusy(true);
-    const { error } = await sb.from("holidays").insert({
-      name: holidayName.trim(),
-      holiday_date: holidayDate,
-      attendance_required: holidayReq,
-      is_confirmed: true,
-    });
-    setHolidayBusy(false);
+    const { data: insertedHol, error } = await sb
+      .from("holidays")
+      .insert({
+        name: cleanName,
+        holiday_date: holidayDate,
+        attendance_required: holidayReq,
+        is_confirmed: true,
+        notification_message: cleanMsg || null,
+      })
+      .select(
+        "id,holiday_date,name,description,holiday_type,is_confirmed,attendance_required,notification_message"
+      )
+      .maybeSingle();
 
     if (error) {
+      setHolidayBusy(false);
       onToast("error", "Could not save holiday entry.");
       return;
     }
 
+    let dispatched = 0;
+    if (holidayDate === todayIso) {
+      const holList = insertedHol ? [insertedHol as Holiday] : undefined;
+      const res = await dispatchHolidayWishesForDate(sb, holidayDate, holList);
+      dispatched = res.sent;
+    }
+
+    emitNotificationsUpdated();
+    setHolidayBusy(false);
     setHolidayModalOpen(false);
     setHolidayName("");
-    onToast("success", `Holiday "${holidayName.trim()}" added.`);
+    setHolidayMessage("");
+    await fetchDay();
+
+    if (holidayDate === todayIso) {
+      onToast(
+        "success",
+        dispatched > 0
+          ? `Holiday "${cleanName}" added and wish alerts sent to interns.`
+          : `Holiday "${cleanName}" added. Intern holiday alerts are active.`
+      );
+    } else {
+      onToast(
+        "success",
+        `Holiday "${cleanName}" added. Auto-wish alerts will send on ${holidayDate}.`
+      );
+    }
   };
 
   const copySetupSql = () => {
@@ -1607,11 +1850,25 @@ export function AdminDashboard({
               onChange={(e) => setDate(e.target.value)}
             />
           </div>
+          {dateHolidays.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={holidayWishBusy}
+              onClick={() => void handleSendHolidayWishesNow()}
+            >
+              {holidayWishBusy && <span className="spinner" aria-hidden="true" />}
+              <span>
+                {holidayWishBusy ? "Sending..." : "Send Holiday Wishes"}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-secondary"
             onClick={() => {
               setHolidayDate(date);
+              setHolidayMessage("");
               setHolidayModalOpen(true);
             }}
           >
@@ -1681,6 +1938,9 @@ export function AdminDashboard({
             <div className="stat-card">
               <div className="stat-label">Present</div>
               <div className="stat-value">{presentCount}</div>
+              <div className="stat-sub">
+                {presentCount > 0 ? "Names listed below" : "None marked yet"}
+              </div>
             </div>
             <div className="stat-card">
               <div className="stat-label">Late</div>
@@ -1699,6 +1959,60 @@ export function AdminDashboard({
               <div className="stat-value">{attendancePct}%</div>
             </div>
           </div>
+
+          <section
+            className="card"
+            style={{ marginBottom: 0 }}
+            aria-label="Names of interns present"
+          >
+            <div className="toolbar" style={{ marginBottom: 12 }}>
+              <div>
+                <h2 style={{ marginBottom: 2 }}>Interns Present</h2>
+                <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                  Verified interns marked present on{" "}
+                  <span className="mono">{date}</span>
+                </p>
+              </div>
+              <span className="building-radius-meta mono">
+                {presentRows.length}{" "}
+                {presentRows.length === 1 ? "intern present" : "interns present"}
+              </span>
+            </div>
+
+            {presentRows.length > 0 ? (
+              <div className="admin-present-grid">
+                {presentRows.map((r, i) => {
+                  const fullName = getRecordName(r);
+                  const internCode = getRecordInternId(r);
+                  const station = getRecordStation(r);
+                  return (
+                    <div
+                      key={r.id ?? `present-${internCode}-${i}`}
+                      className="admin-present-item"
+                    >
+                      <div className="admin-present-identity">
+                        <strong className="admin-present-name">{fullName}</strong>
+                        <span className="admin-present-sub muted">
+                          <span className="mono">{internCode}</span>
+                          {station ? ` · ${station}` : ""}
+                        </span>
+                      </div>
+                      <div className="admin-present-meta">
+                        <span className="mono tabular">{fmtTime(r.recorded_at)}</span>
+                        <span className="muted" style={{ fontSize: 12 }}>
+                          {r.gps_verified ? "GPS verified" : "Admin entry"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="muted" style={{ margin: 0 }}>
+                No interns marked present yet for <span className="mono">{date}</span>.
+              </p>
+            )}
+          </section>
 
           {/* Admin Daily Attendance Check-In Time Window Control */}
           <section
@@ -2183,6 +2497,34 @@ export function AdminDashboard({
               </div>
             </div>
 
+            <div className="admin-filter-tabs" role="tablist" aria-label="Filter records by status">
+              {(
+                [
+                  { id: "all", label: "All", count: rows.length },
+                  { id: "present", label: "Present", count: presentCount },
+                  { id: "late", label: "Late", count: lateCount },
+                  { id: "absent", label: "Absent", count: absentCount },
+                  {
+                    id: "excused",
+                    label: "Excused",
+                    count: countByStatus("excused"),
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={statusFilter === tab.id}
+                  className={`admin-filter-tab ${statusFilter === tab.id ? "is-active" : ""}`}
+                  onClick={() => setStatusFilter(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  <span className="mono tabular">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+
             {filteredRows.length ? (
               <>
                 <div className="table-scroll desktop-only-table">
@@ -2200,8 +2542,8 @@ export function AdminDashboard({
                     <tbody>
                       {filteredRows.map((r, i) => (
                         <tr key={r.id ?? `${r.attendance_date}-${i}`}>
-                          <td className="mono">{r.profiles?.intern_id ?? "—"}</td>
-                          <td>{r.profiles?.full_name ?? "—"}</td>
+                          <td className="mono">{getRecordInternId(r)}</td>
+                          <td style={{ fontWeight: 600 }}>{getRecordName(r)}</td>
                           <td>
                             <StatusBadge
                               status={r.attendance_status}
@@ -2246,7 +2588,7 @@ export function AdminDashboard({
                     >
                       <div className="mobile-record-top">
                         <span className="mobile-record-date">
-                          {r.profiles?.full_name ?? "—"}
+                          {getRecordName(r)}
                         </span>
                         <StatusBadge
                           status={r.attendance_status}
@@ -2258,7 +2600,7 @@ export function AdminDashboard({
                         />
                       </div>
                       <div className="mobile-record-meta">
-                        <span className="mono">{r.profiles?.intern_id ?? "—"}</span>
+                        <span className="mono">{getRecordInternId(r)}</span>
                         <span>·</span>
                         <span className="mono">{fmtTime(r.recorded_at)}</span>
                         <span>·</span>
@@ -2291,8 +2633,8 @@ export function AdminDashboard({
                 <CalendarEmptyIcon />
                 <h2 style={{ marginBottom: 6 }}>No submissions for {date}</h2>
                 <p className="muted" style={{ maxWidth: 420, margin: "0 auto" }}>
-                  {search.trim()
-                    ? "No intern records match your search query."
+                  {search.trim() || statusFilter !== "all"
+                    ? "No intern records match the current filter."
                     : "Verified intern check-ins for the selected date will appear here."}
                 </p>
               </div>
@@ -2310,7 +2652,7 @@ export function AdminDashboard({
           <>
             <p className="muted" style={{ marginBottom: 14 }}>
               Update attendance status for{" "}
-              <strong>{editingRow.profiles?.full_name ?? "Intern"}</strong> on{" "}
+              <strong>{getRecordName(editingRow)}</strong> on{" "}
               <span className="mono">{editingRow.attendance_date}</span>.
             </p>
             <div className="admin-coord-grid">
@@ -2499,6 +2841,20 @@ export function AdminDashboard({
             className="input-control"
             value={holidayDate}
             onChange={(e) => setHolidayDate(e.target.value)}
+          />
+        </div>
+        <div className="field-group">
+          <label className="field-label" htmlFor="hol-msg">
+            Holiday Wish Message (optional)
+          </label>
+          <textarea
+            id="hol-msg"
+            rows={3}
+            className="input-control"
+            style={{ minHeight: 84, paddingTop: 10, paddingBottom: 10 }}
+            placeholder="Auto-generated greeting will wish all interns on this holiday if left blank."
+            value={holidayMessage}
+            onChange={(e) => setHolidayMessage(e.target.value)}
           />
         </div>
         <label

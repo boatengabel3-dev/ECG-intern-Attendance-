@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import stationPhotoUrl from "../assets/images/ecg_substation_field_1797026150868.jpg";
 import { BookOpenIcon, HomeIcon, SparkleIcon } from "./Icons";
 
@@ -68,29 +68,54 @@ export function AttendanceWelcomeScreen({
   onGoToDashboard: () => void;
   onOpenLogbook: () => void;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    playWelcomeChime();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onGoToDashboard();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onGoToDashboard]);
+  const [rendered, setRendered] = useState(open);
+  const [closing, setClosing] = useState(false);
 
-  if (!open) return null;
+  const triggerExit = useCallback(
+    (cb: () => void) => {
+      if (closing) return;
+      setClosing(true);
+      window.setTimeout(() => {
+        cb();
+      }, 220);
+    },
+    [closing]
+  );
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      playWelcomeChime();
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape") triggerExit(onGoToDashboard);
+      };
+      window.addEventListener("keydown", onKey);
+      return () => {
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener("keydown", onKey);
+      };
+    }
+    if (rendered) {
+      setClosing(true);
+      const t = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, 220);
+      return () => window.clearTimeout(t);
+    }
+  }, [open, rendered, onGoToDashboard, triggerExit]);
+
+  if (!rendered) return null;
 
   const cleanFullName = fullName.trim() || "Intern";
   const firstName = cleanFullName.split(/\s+/)[0] || "Intern";
 
   return (
     <div
-      className="ecg-welcome-overlay"
+      className={`ecg-welcome-overlay ${closing ? "is-exiting" : "is-entering"}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="ecg-welcome-heading"
@@ -184,7 +209,7 @@ export function AttendanceWelcomeScreen({
             <button
               type="button"
               className="ecg-welcome-btn-primary"
-              onClick={onGoToDashboard}
+              onClick={() => triggerExit(onGoToDashboard)}
             >
               <HomeIcon />
               <span>Go to Dashboard</span>
@@ -193,7 +218,7 @@ export function AttendanceWelcomeScreen({
             <button
               type="button"
               className="ecg-welcome-btn-secondary"
-              onClick={onOpenLogbook}
+              onClick={() => triggerExit(onOpenLogbook)}
             >
               <BookOpenIcon />
               <span>Open Daily Logbook</span>
